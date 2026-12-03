@@ -231,6 +231,36 @@ CREATE TABLE IF NOT EXISTS report_images (
     content BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS report_images_report ON report_images(report_id,id);
+CREATE TABLE IF NOT EXISTS line_bind_codes (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    digest TEXT NOT NULL UNIQUE,
+    course_id INTEGER REFERENCES courses(id) ON DELETE CASCADE,
+    expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS line_bindings (
+    line_id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL,
+    conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+    selecting INTEGER NOT NULL DEFAULT 0 CHECK(selecting IN (0,1)),
+    linked_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS line_events (
+    event_id TEXT PRIMARY KEY,
+    state TEXT NOT NULL CHECK(state IN ('processing','ready','done')),
+    result TEXT,
+    updated_at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS line_scope_revoked AFTER UPDATE OF active ON enrollments WHEN new.active=0 BEGIN
+    UPDATE line_bindings SET course_id=NULL,conversation_id=NULL,selecting=0 WHERE user_id=new.user_id AND course_id=new.course_id;
+END;
+CREATE TRIGGER IF NOT EXISTS line_scope_unpublished AFTER UPDATE OF status ON courses WHEN new.status!='published' BEGIN
+    UPDATE line_bindings SET course_id=NULL,conversation_id=NULL,selecting=0 WHERE course_id=new.id;
+END;
+CREATE TRIGGER IF NOT EXISTS line_account_disabled AFTER UPDATE OF active,role ON users WHEN new.active=0 OR new.role!='student' BEGIN
+    DELETE FROM line_bindings WHERE user_id=new.id;
+    DELETE FROM line_bind_codes WHERE user_id=new.id;
+END;
 CREATE TABLE IF NOT EXISTS password_resets (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     digest TEXT NOT NULL,

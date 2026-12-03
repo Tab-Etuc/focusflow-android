@@ -20,6 +20,7 @@ from backend.session import router as session_router
 from backend.profile import router as profile_router
 from backend.reports import router as reports_router
 from backend.mail import Mailer
+from backend.line import LineClient,router as line_router
 
 
 def create_app(settings: Settings | None = None):
@@ -28,6 +29,7 @@ def create_app(settings: Settings | None = None):
         app.state.settings = settings or Settings.from_env()
         app.state.db = Database(app.state.settings.data_dir)
         app.state.mailer = Mailer.from_env()
+        app.state.line = LineClient.from_env()
         provider = AI(app.state.settings)
         app.state.ai = provider
         try:
@@ -48,6 +50,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(notifications_router)
     app.include_router(admin_router)
     app.include_router(reports_router)
+    app.include_router(line_router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, error):

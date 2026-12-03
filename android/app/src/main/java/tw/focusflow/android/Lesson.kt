@@ -53,10 +53,10 @@ fun TrackPlayback(api:Api,course:Long,video:Long,sample:Playback,enabled:Boolean
             delay(1000)
             val next=current
             val delta=next.position-previous.position
-            if(previous.playing && next.playing && delta in 1L..2500L) {
+            if(previous.playing && delta in 1L..2500L) {
                 if(start==null) start=previous.position
                 end=next.position
-                if(end-start!!>=8000) { pending.addLast(start!! to end);start=null }
+                if(end-start!!>=4000 || !next.playing) { pending.addLast(start!! to end);start=null }
             } else if(start!=null) { if(end>start!!) pending.addLast(start!! to end);start=null }
             previous=next
             if(pending.isNotEmpty()) {

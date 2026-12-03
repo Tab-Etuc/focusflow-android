@@ -269,6 +269,84 @@ class LiveUiTest {
         }
     }
 
+    @Test fun adminResolvesReport() {
+        login("student").use {
+            tap("問題回報")
+            input("問題描述","Resolve this test report")
+            tap("送出")
+            await("Resolve this test report")
+        }
+        login("admin").use {
+            tap("問題回報")
+            await("Resolve this test report")
+            // Newest open report is visible; filter after selecting its current state.
+            tap("篩選狀態：全部  ▾")
+            tap("待處理")
+            await("Resolve this test report")
+            val section=compose.onNodeWithText("Resolve this test report")
+            section.performScrollTo()
+            // Filtered test may contain multiple reports; use the newest report's controls.
+            val statuses=compose.onAllNodes(hasText("處理狀態：待處理  ▾") and hasClickAction())
+            statuses[0].performScrollTo().performClick()
+            tap("已解決")
+            compose.onAllNodes(hasText("備註") and hasSetTextAction())[0].performScrollTo().performTextInput("Verified")
+            compose.onAllNodes(hasText("更新") and hasClickAction())[0].performScrollTo().performClick()
+            tap("篩選狀態：待處理  ▾")
+            tap("已解決")
+            await("Resolve this test report")
+            await("處理備註：Verified")
+        }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    @Test fun studentNativePlaybackProgress() {
+        login("student").use {activity->
+            tap("我的課程")
+            tap("Synthetic SQL")
+            tap("JOIN lesson")
+            await("同步逐字稿")
+            fun findPlayer(view:android.view.View):androidx.media3.ui.PlayerView? {
+                if(view is androidx.media3.ui.PlayerView) return view
+                if(view is android.view.ViewGroup) for(i in 0 until view.childCount) {
+                    findPlayer(view.getChildAt(i))?.let{return it}
+                }
+                return null
+            }
+            var started=false
+            val deadline=System.nanoTime()+30_000_000_000L
+            while(!started && System.nanoTime()<deadline) {
+                activity.onActivity {screen->
+                    val view=findPlayer(screen.window.decorView)
+                    val player=view?.player
+                    if(player?.playbackState==androidx.media3.common.Player.STATE_READY) {
+                        player.play()
+                        started=true
+                    }
+                }
+                if(!started) Thread.sleep(200)
+            }
+            org.junit.Assert.assertTrue("Real Media3 player failed to start",started)
+            val store=SessionStore(InstrumentationRegistry.getInstrumentation().targetContext)
+            val api=Api(store.endpoint(),store.restore())
+            val course=kotlinx.coroutines.runBlocking{api.json("/courses").items().first{it.string("name")=="Synthetic SQL"}.getLong("id")}
+            var progress=kotlinx.coroutines.runBlocking{api.json("/courses/$course/progress")}
+            val end=System.nanoTime()+35_000_000_000L
+            var playbackState=""
+            while(progress.optInt("completed")==0 && System.nanoTime()<end) {
+                Thread.sleep(700)
+                compose.mainClock.advanceTimeBy(700)
+                compose.waitForIdle()
+                activity.onActivity {screen->
+                    val player=findPlayer(screen.window.decorView)?.player
+                    playbackState="position=${player?.currentPosition}, playing=${player?.isPlaying}, state=${player?.playbackState}, error=${player?.playerError?.errorCodeName}"
+                }
+                progress=kotlinx.coroutines.runBlocking{api.json("/courses/$course/progress")}
+            }
+            org.junit.Assert.assertEquals("Player $playbackState, progress $progress",1,progress.optInt("completed"))
+            org.junit.Assert.assertTrue(progress.items().first().optLong("watched_ms")>=16000)
+        }
+    }
+
     @Test fun adminViewsUsersAndReports() {
         login("admin").use {
             tap("使用者管理")

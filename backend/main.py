@@ -21,6 +21,7 @@ from backend.profile import router as profile_router
 from backend.reports import router as reports_router
 from backend.mail import Mailer
 from backend.line import LineClient,router as line_router
+from backend.short_scripts import router as short_scripts_router
 
 
 def create_app(settings: Settings | None = None):
@@ -51,6 +52,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(admin_router)
     app.include_router(reports_router)
     app.include_router(line_router)
+    app.include_router(short_scripts_router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, error):

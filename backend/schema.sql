@@ -278,3 +278,34 @@ CREATE TABLE IF NOT EXISTS watch_ranges (
     FOREIGN KEY(user_id,course_id,video_id) REFERENCES watch_progress(user_id,course_id,video_id) ON DELETE CASCADE
 );
 
+
+CREATE TABLE IF NOT EXISTS short_scripts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    owner_id INTEGER NOT NULL REFERENCES users(id),
+    topic TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('draft','approved','abandoned')),
+    current_version INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS short_scripts_course ON short_scripts(course_id,id);
+CREATE TABLE IF NOT EXISTS short_versions (
+    script_id INTEGER NOT NULL REFERENCES short_scripts(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    revision INTEGER NOT NULL,
+    evidence TEXT NOT NULL,
+    content TEXT NOT NULL,
+    feedback TEXT NOT NULL,
+    actor_id INTEGER NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY(script_id,version)
+);
+CREATE TABLE IF NOT EXISTS short_reviews (
+    id INTEGER PRIMARY KEY,
+    script_id INTEGER NOT NULL REFERENCES short_scripts(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    feedback TEXT NOT NULL,
+    actor_id INTEGER NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL
+);

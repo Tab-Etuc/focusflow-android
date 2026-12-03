@@ -21,7 +21,7 @@ from backend.main import create_app
 from backend.worker import Transcriber, process_one
 
 
-def synthesize(path):
+def synthesize(path, text="A left join keeps every row from the left table. Missing matches on the right are filled with null values.", voice="en-us"):
     lib = C.CDLL(ctypes.util.find_library("espeak-ng") or "libespeak-ng.so.1")
     rate = lib.espeak_Initialize(2, 0, None, 0)  # synchronous PCM retrieval
     if rate <= 0:
@@ -39,10 +39,9 @@ def synthesize(path):
     lib.espeak_SetSynthCallback(capture)
     lib.espeak_SetVoiceByName.argtypes = [C.c_char_p]
     lib.espeak_Synth.argtypes = [C.c_void_p, C.c_size_t, C.c_uint, C.c_int, C.c_uint, C.c_uint, C.c_void_p, C.c_void_p]
-    text = "A left join keeps every row from the left table. Missing matches on the right are filled with null values."
     try:
-        if lib.espeak_SetVoiceByName(b"en-us") != 0:
-            raise RuntimeError("English speech fixture unavailable")
+        if lib.espeak_SetVoiceByName(voice.encode("ascii")) != 0:
+            raise RuntimeError("Speech fixture voice unavailable")
         encoded = C.create_string_buffer(text.encode("utf-8"))
         if lib.espeak_Synth(encoded, len(encoded), 0, 1, 0, 1, None, None) != 0:
             raise RuntimeError("Speech generation failed")

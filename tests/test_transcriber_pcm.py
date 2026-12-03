@@ -21,6 +21,7 @@ def test_transcriber_passes_pcm_not_path(tmp_path):
             assert samples.shape==(32000,)
             assert np.max(np.abs(samples))<=1
             assert kwargs["vad_filter"] is True
+            assert kwargs["word_timestamps"] is True
             return iter([SimpleNamespace(start=.25,end=1.75,text=" synthetic ")]),None
 
     transcriber.model=Model()

@@ -62,7 +62,7 @@ class Transcriber:
             while raw := stream.readframes(block_frames):
                 offset = (stream.tell() - len(raw) // 2) * 1000 / 16000
                 samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768
-                result, _ = self.model.transcribe(samples, language=language, beam_size=5, vad_filter=True)
+                result, _ = self.model.transcribe(samples, language=language, beam_size=5, vad_filter=True, word_timestamps=True)
                 spans.extend(Span(round(offset + segment.start * 1000),
                                   round(offset + segment.end * 1000), segment.text.strip())
                              for segment in result)

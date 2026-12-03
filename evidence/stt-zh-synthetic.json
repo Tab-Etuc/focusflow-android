@@ -1,0 +1,96 @@
+{
+  "fixture": "eSpeak NG cmn synthetic Mandarin; not natural speech",
+  "model": "small",
+  "duration_ms": 19667,
+  "elapsed_s": 2.449,
+  "rtf": 0.125,
+  "reference_chars": 54,
+  "edit_errors": 10,
+  "cer": 0.1852,
+  "reference": [
+    {
+      "text": "資料庫可以儲存結構化的資料。",
+      "start_ms": 1041,
+      "end_ms": 4319
+    },
+    {
+      "text": "左外部連接會保留左邊資料表的所有資料列。",
+      "start_ms": 5367,
+      "end_ms": 9794
+    },
+    {
+      "text": "索引可以加快查詢速度，但是也需要額外的儲存空間。",
+      "start_ms": 10814,
+      "end_ms": 16675
+    }
+  ],
+  "transcript": [
+    {
+      "text": "資料庫可以儲存結構化的資料",
+      "start_ms": 720,
+      "end_ms": 4340
+    },
+    {
+      "text": "作外部連結會保留作品資料要的所有資料鏈",
+      "start_ms": 4960,
+      "end_ms": 9840
+    },
+    {
+      "text": "所以可以加快查詢速度,按時也需要額外的儲存空間",
+      "start_ms": 10600,
+      "end_ms": 16580
+    }
+  ],
+  "timing": [
+    {
+      "reference": "資料庫可以儲存結構化的資料。",
+      "covered": true,
+      "matched_span": 0,
+      "start_error_ms": 321,
+      "end_error_ms": 21
+    },
+    {
+      "reference": "左外部連接會保留左邊資料表的所有資料列。",
+      "covered": true,
+      "matched_span": 1,
+      "start_error_ms": 407,
+      "end_error_ms": 46
+    },
+    {
+      "reference": "索引可以加快查詢速度，但是也需要額外的儲存空間。",
+      "covered": true,
+      "matched_span": 2,
+      "start_error_ms": 214,
+      "end_error_ms": 95
+    }
+  ],
+  "word_timestamps": true,
+  "baseline_without_word_timestamps": {
+    "duration_ms": 19917,
+    "elapsed_s": 2.315,
+    "cer": 0.1852,
+    "timing": [
+      {
+        "reference": "資料庫可以儲存結構化的資料。",
+        "covered": true,
+        "matched_span": 0,
+        "start_error_ms": 321,
+        "end_error_ms": 401
+      },
+      {
+        "reference": "左外部連接會保留左邊資料表的所有資料列。",
+        "covered": true,
+        "matched_span": 1,
+        "start_error_ms": 647,
+        "end_error_ms": 74
+      },
+      {
+        "reference": "索引可以加快查詢速度，但是也需要額外的儲存空間。",
+        "covered": true,
+        "matched_span": 2,
+        "start_error_ms": 1094,
+        "end_error_ms": 45
+      }
+    ]
+  }
+}

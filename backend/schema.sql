@@ -341,6 +341,30 @@ CREATE TRIGGER IF NOT EXISTS short_asset_cleanup AFTER DELETE ON short_assets BE
     INSERT OR IGNORE INTO youtube_cleanup(youtube_id) SELECT old.youtube_id WHERE old.youtube_id IS NOT NULL;
 END;
 
+CREATE TABLE IF NOT EXISTS quizzes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('pending','ready','failed')),
+    content TEXT,
+    attempt INTEGER NOT NULL DEFAULT 1,
+    updated_at INTEGER NOT NULL,
+    UNIQUE(course_id,video_id,revision)
+);
+CREATE TABLE IF NOT EXISTS quiz_usage (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS quiz_usage_day ON quiz_usage(day,user_id);
+CREATE TABLE IF NOT EXISTS quiz_attempts (
+    id INTEGER PRIMARY KEY,
+    quiz_id INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS lecture_youtube (
     video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
     status TEXT NOT NULL CHECK(status IN ('uploading','uploaded','upload_failed','upload_unknown')),

@@ -70,6 +70,15 @@ def main():
             refusal=client.post(root+f"/conversations/{third}/messages",headers=student,
                                 json={"question":"法國首都是哪裡？"}).json()
             assert refusal["status"]=="refused" and not refusal["citations"],refusal
+            quiz_path=root+f"/videos/{video}/quiz"
+            quiz_response=client.post(quiz_path,headers=student)
+            quiz_response.raise_for_status()
+            quiz=quiz_response.json()
+            assert len(quiz["questions"])==3 and "correct_index" not in quiz_response.text
+            grade=client.post(quiz_path+f"/{quiz['id']}/grade",headers=student,json={"answers":[0,1,2]})
+            grade.raise_for_status()
+            assert grade.json()["total"]==3 and all(item["citations"] for item in grade.json()["items"])
+            print(json.dumps({"quiz":quiz,"grading":grade.json()},ensure_ascii=False))
             print(json.dumps({"index_ms":index_ms,"answer_ms":answer_ms,"cache_ms":cache_ms,
                               "answer":answer["answer"],"citation_start_ms":answer["citations"][0]["start_ms"],
                               "refusal":refusal["status"],"range_http":media.status_code},ensure_ascii=False))

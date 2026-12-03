@@ -1,11 +1,17 @@
 package tw.focusflow.android
 
+import android.app.Activity
 import android.app.PictureInPictureParams
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
 import android.util.Rational
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -153,6 +159,14 @@ fun Lesson(api:Api,course:Long,initialVideo:Long,start:Long) {
     var requestId by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var lastAnswer by remember { mutableStateOf<JSONObject?>(null) }
     val op=rememberOperation()
+    var speechNotice by remember { mutableStateOf("") }
+    val voice=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if(result.resultCode==Activity.RESULT_OK) {
+            val text=result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            question=text.take(50);requestId=UUID.randomUUID().toString()
+            speechNotice=if(text.length>50) "語音超過 50 字，已截取前 50 字，請確認內容。" else "請確認語音辨識內容後送出。"
+        }
+    }
     fun jump(id:Long,position:Long) {videoId=id;seek=Seek(position,seek.serial+1);playback=Playback(position,false)}
     Page {
         Heading("課程學習","觀看教材並向 AI 助教提問")
@@ -184,6 +198,16 @@ fun Lesson(api:Api,course:Long,initialVideo:Long,start:Long) {
             Section("AI 助教") {
                 Choice("對話",conversation.toString(),mapOf("0" to "新對話")+conversations.associate { it.getLong("id").toString() to "對話 #${it.getLong("id")}" }){conversation=it.toLong();lastAnswer=null}
                 Field("問題（最多 50 字）",question,{if(it.length<=50){question=it;requestId=UUID.randomUUID().toString()}},lines=2)
+                LinkButton("語音輸入") {
+                    try {
+                        voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE,"zh-TW")
+                            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true)
+                        })
+                    } catch(_:ActivityNotFoundException) { speechNotice="裝置沒有可用的語音辨識服務，請使用文字輸入。" }
+                }
+                if(speechNotice.isNotBlank()) Text(speechNotice,style=MaterialTheme.typography.bodySmall)
                 Action("提問",!op.busy && question.isNotBlank()) {op.run {
                     if(conversation==0L) conversation=api.json("/courses/$course/conversations","POST").getLong("id")
                     val answer=api.json("/courses/$course/conversations/$conversation/messages","POST",obj("question" to question,"request_id" to requestId))
@@ -195,6 +219,7 @@ fun Lesson(api:Api,course:Long,initialVideo:Long,start:Long) {
                 }}
             }
         }
+        if(videoId>0) key(videoId) { QuizPanel(api,course,videoId){id,position->jump(id,position)} }
         if(conversation>0) Remote("messages-$course-$conversation-${lastAnswer?.toString()}",{api.rows("/courses/$course/conversations/$conversation/messages?limit=50")}){messages,reload ->
             Section("對話歷史") {
                 if(messages.isEmpty()) Empty()

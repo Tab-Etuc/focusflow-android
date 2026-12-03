@@ -1,10 +1,14 @@
 import argparse
+import logging
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import threading
 import time
+import wave
+
+import numpy as np
 
 from backend.ai import AI, ProviderError
 from backend.config import Settings
@@ -48,8 +52,21 @@ class Transcriber:
                                       device=os.getenv("FOCUSFLOW_WHISPER_DEVICE","cpu"),
                                       compute_type=os.getenv("FOCUSFLOW_WHISPER_COMPUTE","int8"))
         language = os.getenv("FOCUSFLOW_WHISPER_LANGUAGE","zh") or None
-        result,_ = self.model.transcribe(str(audio),language=language,beam_size=5,vad_filter=True)
-        return [Span(round(segment.start*1000),round(segment.end*1000),segment.text.strip()) for segment in result]
+        # FFmpeg already produced PCM. Passing an ndarray bypasses PyAV's
+        # changing audio-decoder API and bounds RAM for long recordings.
+        spans = []
+        with wave.open(str(audio), "rb") as stream:
+            if (stream.getframerate(), stream.getnchannels(), stream.getsampwidth()) != (16000, 1, 2):
+                raise ProcessingError("invalid_audio_format")
+            block_frames = 15 * 60 * 16000
+            while raw := stream.readframes(block_frames):
+                offset = (stream.tell() - len(raw) // 2) * 1000 / 16000
+                samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768
+                result, _ = self.model.transcribe(samples, language=language, beam_size=5, vad_filter=True)
+                spans.extend(Span(round(offset + segment.start * 1000),
+                                  round(offset + segment.end * 1000), segment.text.strip())
+                             for segment in result)
+        return spans
 
 
 def download_authorized_youtube(job,workdir):
@@ -103,8 +120,9 @@ def process_one(db, settings, ai, transcriber):
             finish_job(db,job,spans,duration,ai)
     except (ProcessingError,ProviderError) as error:
         fail_job(db,job,str(error))
-    except Exception:
-        # Do not expose media contents, provider bodies or local paths.
+    except Exception as error:
+        # Log only the exception class, never media contents or provider bodies.
+        logging.getLogger(__name__).error("Video processing failed (%s)", type(error).__name__)
         fail_job(db,job,"processing_failed")
     finally:
         stop.set()

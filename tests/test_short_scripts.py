@@ -9,6 +9,8 @@ def setup_script(client):
     root=f"/courses/{course}"
     topic=client.get(root+"/short-topics",headers=headers(teacher)).json()["items"][0]["topic"]
     def generate(system,payload,schema_name,schema):
+        if schema_name == "script_grounding":
+            return {"supported":True}
         return {"title":"SQL","hook":"JOIN 如何運作？","scenes":[{"narration":"LEFT JOIN 保留左表","visual":"左表","cited_ids":[payload["evidence"][0]["id"]]}]}
     ai.structured=generate
     return ai, teacher, student, course, root, topic
@@ -44,4 +46,20 @@ def test_invalid_script_citations(client):
     response=client.post(root+"/short-scripts",headers=headers(teacher),json={"topic":topic})
     assert response.status_code==503
     assert len(calls)==2
+    assert client.get(root+"/short-scripts",headers=headers(teacher)).json()["items"]==[]
+
+
+def test_valid_ids_but_unsupported_script_is_rejected(client):
+    ai,teacher,student,course,root,topic=setup_script(client)
+    original=ai.structured
+    verdicts=[]
+    def generate(system,payload,schema_name,schema):
+        if schema_name=="script_grounding":
+            verdicts.append(1)
+            return {"supported":False}
+        return original(system,payload,schema_name,schema)
+    ai.structured=generate
+    response=client.post(root+"/short-scripts",headers=headers(teacher),json={"topic":topic})
+    assert response.status_code==503
+    assert len(verdicts)==2
     assert client.get(root+"/short-scripts",headers=headers(teacher)).json()["items"]==[]

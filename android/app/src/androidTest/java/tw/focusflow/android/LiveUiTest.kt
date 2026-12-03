@@ -74,6 +74,23 @@ class LiveUiTest {
         }
     }
 
+    @Test fun teacherRestoresBatchHistory() {
+        login("teacher").use {activity->
+            tap("課程管理")
+            tap("Synthetic SQL")
+            tap("影片管理")
+            await("批次 #",substring=true)
+            activity.recreate()
+            await("你好，UI teacher")
+            tap("課程管理")
+            tap("Synthetic SQL")
+            tap("影片管理")
+            val batch=compose.onNode(hasText("批次 #",substring=true) and hasClickAction())
+            batch.performScrollTo().performClick()
+            await("JOIN lesson：已完成",substring=true)
+        }
+    }
+
     @Test fun studentQuizAndOfflineNotes() {
         login("student").use {
             tap("離線筆記")

@@ -9,6 +9,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -62,6 +64,8 @@ fun ManageVideos(api:Api,course:Long) {
     var files by remember {mutableStateOf<List<Uri>>(emptyList())}
     var consent by remember {mutableStateOf(false)}
     var batchId by remember {mutableLongStateOf(0L)}
+    var before by remember {mutableStateOf<Long?>(null)}
+    var uploadIssues by remember {mutableStateOf<List<String>>(emptyList())}
     var attach by remember {mutableStateOf("")}
     var changed by remember {mutableIntStateOf(0)}
     var fraction by remember {mutableFloatStateOf(0f)}
@@ -78,20 +82,43 @@ fun ManageVideos(api:Api,course:Long) {
             Action("建立批次",!op.busy && consent && (files.isNotEmpty()||urls.isNotBlank())) {op.run("批次已建立"){
                 val links=urls.lines().map{it.trim()}.filter{it.isNotBlank()}
                 require(files.size+links.size in 1..10){"每批最多 10 支影片"}
+                require(title.length<=200 && links.all{it.length<=2048}){"影片名稱或網址過長"}
                 val items=JSONArray()
-                for(uri in files) {
-                    val id=api.upload(context,course,uri){ p->withContext(Dispatchers.Main){fraction=p} }
-                    items.put(obj("title" to title.ifBlank{metadata(context,uri).name},"upload_id" to id,"authorized" to true))
+                uploadIssues=emptyList()
+                for((index,uri) in files.withIndex()) {
+                    val name=title.ifBlank{runCatching {metadata(context,uri).name}.getOrDefault("影片 ${index+1}")}.take(200)
+                    val id=try {
+                        api.upload(context,course,uri){ p->withContext(Dispatchers.Main){fraction=p} }
+                    } catch(cancel:CancellationException) {throw cancel}
+                    catch(error:Exception) {
+                        if(error is ApiException && error.status in listOf(401,403,404)) throw error
+                        uploadIssues=uploadIssues+"$name：${error.displayMessage()}，請重新選取上傳"
+                        "failed-upload"
+                    }
+                    items.put(obj("title" to name,"upload_id" to id,"authorized" to true))
                 }
-                links.forEach { url->items.put(obj("title" to title.ifBlank{url},"youtube_url" to url,"authorized" to true)) }
+                links.forEach { url->items.put(obj("title" to title.ifBlank{url.take(200)},"youtube_url" to url,"authorized" to true)) }
                 val batch=api.json(root+"/video-batches","POST",obj("items" to items))
-                batchId=batch.getLong("id");files=emptyList();urls="";changed++
+                batchId=batch.getLong("id");before=null;files=emptyList();urls="";changed++
             }}
             OperationStatus(op)
-            Field("查詢既有批次 ID",if(batchId==0L)"" else batchId.toString(),{batchId=it.toLongOrNull()?:0L})
+            uploadIssues.forEach {Text(it,color=MaterialTheme.colorScheme.error)}
+            Remote("batches-$changed-$before",{api.json(root+"/video-batches?limit=20"+(before?.let{"&before=$it"} ?: ""))}){page,refresh->
+                if(page.items().isEmpty()) Empty("尚無上傳批次")
+                page.items().forEach {batch->
+                    LinkButton("批次 #${batch.getLong("id")} · ${statusName(batch.string("status"))}（${batch.optInt("item_count")} 支）"){batchId=batch.getLong("id")}
+                }
+                if(!page.isNull("next_cursor")) LinkButton("較早批次"){before=page.getLong("next_cursor")}
+                if(before!=null) LinkButton("最新批次"){before=null}
+                LinkButton("重新整理批次",refresh)
+            }
             if(batchId>0) Remote("batch-$batchId-$changed",{api.json(root+"/video-batches/$batchId")}){batch,refresh ->
-                Text("批次 #$batchId：${statusName(batch.string("status"))}")
+                val status=batch.string("status")
+                Text("批次 #$batchId：${statusName(status)}")
                 batch.items().forEach{Text("${it.string("title")}：${statusName(it.string("status"))} ${it.string("error")}") }
+                LaunchedEffect(batch) {
+                    if(status in listOf("queued","processing")) {delay(3000);refresh()}
+                }
                 LinkButton("更新批次狀態"){refresh();changed++}
             }
         }

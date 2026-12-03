@@ -236,6 +236,31 @@ def create_batch(course_id: int, body: Batch, request: Request, user=Depends(req
     return batch_detail(course_id, batch_id, request, user)
 
 
+@router.get("/video-batches")
+def list_batches(course_id: int, request: Request, before: int | None = Query(default=None, gt=0),
+                 limit: int = Query(default=20, ge=1, le=100), user=Depends(require_role(*MANAGERS))):
+    with request.app.state.db.snapshot() as conn:
+        require_course(conn, user, course_id, manage=True)
+        batches = conn.execute(
+            "WITH recent AS (SELECT id,created_at FROM video_batches "
+            "WHERE course_id=? AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT ?) "
+            "SELECT b.id,b.created_at,count(i.id) AS item_count,"
+            "sum(CASE WHEN v.status='processing' THEN 1 ELSE 0 END) AS processing,"
+            "sum(CASE WHEN v.status='queued' THEN 1 ELSE 0 END) AS queued,"
+            "sum(CASE WHEN v.status='completed' THEN 1 ELSE 0 END) AS completed "
+            "FROM recent b LEFT JOIN video_batch_items i ON i.batch_id=b.id "
+            "LEFT JOIN videos v ON v.id=i.video_id GROUP BY b.id ORDER BY b.id DESC",
+            (course_id, before, before, limit+1),
+        ).fetchall()
+    items = []
+    for row in batches[:limit]:
+        status = ("processing" if row["processing"] else "queued" if row["queued"] else
+                  "completed" if row["completed"] == row["item_count"] else
+                  "partial" if row["completed"] else "failed")
+        items.append({"id":row["id"],"created_at":row["created_at"],"status":status,"item_count":row["item_count"]})
+    return {"items":items,"next_cursor":items[-1]["id"] if len(batches)>limit else None}
+
+
 @router.get("/video-batches/{batch_id}")
 def batch_detail(course_id: int, batch_id: int, request: Request, user=Depends(require_role(*MANAGERS))):
     with request.app.state.db.connect() as conn:

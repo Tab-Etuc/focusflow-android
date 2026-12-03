@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS video_batches (
     owner_id INTEGER NOT NULL REFERENCES users(id),
     created_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS video_batches_course ON video_batches(course_id,id);
 CREATE TABLE IF NOT EXISTS video_batch_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     batch_id INTEGER NOT NULL REFERENCES video_batches(id) ON DELETE CASCADE,

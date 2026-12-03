@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -80,6 +81,50 @@ class Api(val base: String, val credential: String? = null) {
 
     suspend fun bytes(path: String): ByteArray = withContext(Dispatchers.IO) { request(path,"GET",null,null) }
 
+    suspend fun streamMessage(path:String, data:JSONObject, onPreview:suspend (String)->Unit):JSONObject =
+        withContext(Dispatchers.IO) {
+            require(path.startsWith("/") && !path.startsWith("//"))
+            val connection=URI(base+path).toURL().openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod="POST"
+                connection.instanceFollowRedirects=false
+                connection.connectTimeout=15000
+                connection.readTimeout=30000
+                connection.setRequestProperty("Accept","application/x-ndjson")
+                connection.setRequestProperty("Content-Type","application/json")
+                credential?.let {connection.setRequestProperty("Authorization","Bearer $it")}
+                val body=data.toString().toByteArray(Charsets.UTF_8)
+                connection.doOutput=true
+                connection.setFixedLengthStreamingMode(body.size)
+                connection.outputStream.use {it.write(body)}
+                checkStatus(connection)
+                connection.inputStream.buffered().use {input->
+                    while(true) {
+                        ensureActive()
+                        val event=JSONObject(input.readEventLine() ?: throw IOException("Answer stream ended early"))
+                        when(event.string("type")) {
+                            "preview" -> onPreview(event.string("answer"))
+                            "final" -> return@withContext event.getJSONObject("message")
+                            "error" -> throw ApiException(event.getInt("status"),event.string("code"))
+                        }
+                    }
+                }
+                @Suppress("UNREACHABLE_CODE")
+                throw IOException("Answer stream ended early")
+            } finally {
+                connection.disconnect()
+            }
+        }
+
+    private fun checkStatus(connection:HttpURLConnection) {
+        val status=connection.responseCode
+        if(status !in 200..299) {
+            val error=connection.errorStream?.use {it.readAtMost(16384).toString(Charsets.UTF_8)}.orEmpty()
+            val detail=runCatching {JSONObject(error).optJSONObject("detail")?.optString("code")}.getOrNull()
+            throw ApiException(status,detail?.takeIf {it.isNotBlank()} ?: "request_failed")
+        }
+    }
+
     private fun request(path: String, method: String, body: ByteArray?, type: String?): ByteArray {
         require(path.startsWith("/") && !path.startsWith("//"))
         val connection = URI(base + path).toURL().openConnection() as HttpURLConnection
@@ -96,12 +141,7 @@ class Api(val base: String, val credential: String? = null) {
                 connection.setFixedLengthStreamingMode(body.size)
                 connection.outputStream.use { it.write(body) }
             }
-            val status = connection.responseCode
-            if (status !in 200..299) {
-                val error = connection.errorStream?.use { it.readAtMost(16384).toString(Charsets.UTF_8) }.orEmpty()
-                val detail = runCatching { JSONObject(error).optJSONObject("detail")?.optString("code") }.getOrNull()
-                throw ApiException(status,detail?.takeIf { it.isNotBlank() } ?: "request_failed")
-            }
+            checkStatus(connection)
             return connection.inputStream.use { input ->
                 val result = input.readAtMost(32*1024*1024 + 1)
                 if(result.size > 32*1024*1024) throw IOException("Response too large")
@@ -151,6 +191,21 @@ class Api(val base: String, val credential: String? = null) {
             }
         } ?: throw IOException("Cannot open file")
         id
+    }
+}
+
+// Bound an NDJSON event before allocating its JSON object.
+private fun java.io.InputStream.readEventLine():String? {
+    val buffer=java.io.ByteArrayOutputStream()
+    while(true) {
+        when(val byte=read()) {
+            -1 -> return null
+            10 -> return buffer.toString("UTF-8")
+            else -> {
+                if(buffer.size()>=256*1024) throw IOException("Stream event too large")
+                buffer.write(byte)
+            }
+        }
     }
 }
 

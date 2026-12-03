@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -40,9 +41,12 @@ def create_app(settings: Settings | None = None):
         app.state.youtube = YouTube.from_env()
         provider = AI(app.state.settings)
         app.state.ai = provider
+        app.state.answer_tasks = set()
         try:
             yield
         finally:
+            if app.state.answer_tasks:
+                await asyncio.gather(*app.state.answer_tasks, return_exceptions=True)
             provider.close()
             app.state.youtube.close()
 

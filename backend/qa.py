@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import time
@@ -8,11 +9,14 @@ from zoneinfo import ZoneInfo
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
+from fastapi.responses import StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials
 
 from backend.ai import ProviderError
+from backend.answer_stream import answer_preview
 from backend.courses import MANAGERS, record, require_course
 from backend.retrieval import ANSWER_SCHEMA, REFUSAL, SYSTEM, citation_map, has_evidence, normalize, retrieve, search_query, signature, validate_answer
-from backend.session import require_role
+from backend.session import bearer, get_user, require_role
 
 router=APIRouter(prefix="/courses/{course_id}",tags=["course Q&A"])
 TAIPEI=ZoneInfo("Asia/Taipei")
@@ -178,7 +182,7 @@ def _finalize(db,actor,course_id,message,ai,status,answer,ids,error,cache):
         raise HTTPException(404,{"code":"course_not_found"})
 
 
-def run_message(db,ai,actor,course_id,conversation_id,identifier):
+def run_message(db,ai,actor,course_id,conversation_id,identifier,on_preview=None):
     with db.snapshot() as conn:
         actor=student_actor(conn,actor["id"])
         course,_=conversation(conn,actor,course_id,conversation_id)
@@ -212,7 +216,12 @@ def run_message(db,ai,actor,course_id,conversation_id,identifier):
                             raise ProviderError("course_content_changed")
                         evidence=retrieve(conn,course_id,query,vector,ai.settings.embedding_model)
                     if evidence:
-                        output=ai.structured(SYSTEM,{"question":message["question"],"history":history,"evidence":evidence},"course_answer",ANSWER_SCHEMA)
+                        payload={"question":message["question"],"history":history,"evidence":evidence}
+                        if on_preview is None:
+                            output=ai.structured(SYSTEM,payload,"course_answer",ANSWER_SCHEMA)
+                        else:
+                            output=ai.structured_stream(SYSTEM,payload,"course_answer",ANSWER_SCHEMA,
+                                                        lambda raw: on_preview(answer_preview(raw)))
                         status,answer,ids=validate_answer(output,evidence)
                         if status=="answered" and not history:
                             cache=(question,vector)
@@ -261,6 +270,80 @@ def list_messages(course_id: int,conversation_id: int,request: Request,user=Depe
 def ask(course_id: int,conversation_id: int,body: Question,request: Request,user=Depends(require_role("student"))):
     state=request.app.state
     return ask_question(state.db,state.settings,state.ai,user,course_id,conversation_id,body)
+
+
+def _event(kind, **payload):
+    return json.dumps({"type":kind,**payload},ensure_ascii=False,separators=(",",":"))+"\n"
+
+
+@router.post("/conversations/{conversation_id}/messages/stream")
+def stream_message(course_id: int, conversation_id: int, body: Question, request: Request,
+                   user=Depends(require_role("student")),
+                   authorization: HTTPAuthorizationCredentials=Depends(bearer)):
+    state=request.app.state
+    identifier,created=_begin(state.db,state.settings,user,course_id,conversation_id,body)
+
+    def current_result():
+        actor=get_user(request,authorization)
+        return message_result(state.db,actor,course_id,conversation_id,identifier)
+
+    async def events():
+        try:
+            if not created:
+                yield _event("final",message=await asyncio.to_thread(current_result))
+                return
+            loop=asyncio.get_running_loop()
+            latest=""
+            sent=""
+
+            def update(value):
+                nonlocal latest
+                latest=value
+
+            def preview(value):
+                loop.call_soon_threadsafe(update,value)
+
+            task=asyncio.create_task(asyncio.to_thread(
+                run_message,state.db,state.ai,user,course_id,conversation_id,identifier,preview))
+            state.answer_tasks.add(task)
+
+            def finished(done):
+                state.answer_tasks.discard(done)
+                if not done.cancelled():
+                    done.exception()
+
+            task.add_done_callback(finished)
+            yield _event("progress",id=identifier)
+            heartbeat=time.monotonic()
+            while not task.done():
+                if latest!=sent:
+                    message=await asyncio.to_thread(current_result)
+                    if message["status"]!="pending":
+                        yield _event("final",message=message)
+                        return
+                    sent=latest
+                    yield _event("preview",answer=sent)
+                    heartbeat=time.monotonic()
+                elif time.monotonic()-heartbeat>=10:
+                    message=await asyncio.to_thread(current_result)
+                    if message["status"]!="pending":
+                        yield _event("final",message=message)
+                        return
+                    yield _event("heartbeat")
+                    heartbeat=time.monotonic()
+                await asyncio.sleep(.05)
+            await task
+            # Revalidate the current session, course and revision before sending final text.
+            yield _event("final",message=await asyncio.to_thread(current_result))
+        except HTTPException as error:
+            code=error.detail.get("code","request_failed") if isinstance(error.detail,dict) else "request_failed"
+            yield _event("error",status=error.status_code,code=code)
+        except Exception as error:
+            logger.error("Answer stream failed: %s",type(error).__name__)
+            yield _event("error",status=500,code="internal_error")
+
+    return StreamingResponse(events(),media_type="application/x-ndjson",
+                             headers={"Cache-Control":"no-store","X-Accel-Buffering":"no"})
 
 
 @router.post("/conversations/{conversation_id}/messages/{identifier}/retry")

@@ -28,6 +28,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import java.util.UUID
@@ -158,6 +160,7 @@ fun Lesson(api:Api,course:Long,initialVideo:Long,start:Long) {
     var question by remember { mutableStateOf("") }
     var requestId by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var lastAnswer by remember { mutableStateOf<JSONObject?>(null) }
+    var draftAnswer by remember { mutableStateOf("") }
     val op=rememberOperation()
     var speechNotice by remember { mutableStateOf("") }
     val voice=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -196,9 +199,10 @@ fun Lesson(api:Api,course:Long,initialVideo:Long,start:Long) {
         }
         Remote("conversations-$course-${lastAnswer?.optLong("id")}",{api.rows("/courses/$course/conversations?limit=100")}) { conversations,refresh ->
             Section("AI 助教") {
-                Choice("對話",conversation.toString(),mapOf("0" to "新對話")+conversations.associate { it.getLong("id").toString() to "對話 #${it.getLong("id")}" }){conversation=it.toLong();lastAnswer=null}
-                Field("問題（最多 50 字）",question,{if(it.length<=50){question=it;requestId=UUID.randomUUID().toString()}},lines=2)
+                Choice("對話",conversation.toString(),mapOf("0" to "新對話")+conversations.associate { it.getLong("id").toString() to "對話 #${it.getLong("id")}" }){if(!op.busy){conversation=it.toLong();lastAnswer=null}}
+                Field("問題（最多 50 字）",question,{if(!op.busy && it.length<=50){question=it;requestId=UUID.randomUUID().toString()}},lines=2)
                 LinkButton("語音輸入") {
+                    if(op.busy) return@LinkButton
                     try {
                         voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -210,10 +214,19 @@ fun Lesson(api:Api,course:Long,initialVideo:Long,start:Long) {
                 if(speechNotice.isNotBlank()) Text(speechNotice,style=MaterialTheme.typography.bodySmall)
                 Action("提問",!op.busy && question.isNotBlank()) {op.run {
                     if(conversation==0L) conversation=api.json("/courses/$course/conversations","POST").getLong("id")
-                    val answer=api.json("/courses/$course/conversations/$conversation/messages","POST",obj("question" to question,"request_id" to requestId))
-                    lastAnswer=answer;question="";requestId=UUID.randomUUID().toString();refresh()
+                    try {
+                        val answer=api.streamMessage(
+                            "/courses/$course/conversations/$conversation/messages/stream",
+                            obj("question" to question,"request_id" to requestId)
+                        ) { preview -> withContext(Dispatchers.Main) { draftAnswer=preview } }
+                        lastAnswer=answer;question="";requestId=UUID.randomUUID().toString();refresh()
+                    } finally { draftAnswer="" }
                 }}
                 OperationStatus(op)
+                if(draftAnswer.isNotBlank()) {
+                    Text("回答生成中 · 引用驗證後才會確認",style=MaterialTheme.typography.labelMedium,color=Teal)
+                    Text(draftAnswer)
+                }
                 lastAnswer?.let { Message(it,{id,position->jump(id,position)}) { msg->
                     op.run {lastAnswer=api.json("/courses/$course/conversations/$conversation/messages/$msg/retry","POST")}
                 }}

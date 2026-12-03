@@ -1,4 +1,5 @@
 import json
+import time
 
 import httpx
 import numpy as np
@@ -68,31 +69,87 @@ class AI:
         except (KeyError, TypeError, ValueError, OverflowError):
             raise ProviderError("invalid_embedding_response") from None
 
-    def structured(self, system, payload, schema_name, schema, max_tokens=1200):
+    def _completion_body(self, system, payload, schema_name, schema, max_tokens):
         if not self.configured["llm"]:
             raise ProviderError("llm_not_configured")
-        result = self._post(
-            self.settings.llm_url, self.settings.llm_key, "/chat/completions",
-            {
-                "model": self.settings.llm_model,
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
-                ],
-                "response_format": {"type": "json_schema", "json_schema": {
-                    "name": schema_name, "strict": True, "schema": schema,
-                }},
-                "max_tokens": max_tokens, "temperature": 0,
-                "chat_template_kwargs": {"enable_thinking": False},
-            },
-        )
+        return {
+            "model": self.settings.llm_model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+            ],
+            "response_format": {"type": "json_schema", "json_schema": {
+                "name": schema_name, "strict": True, "schema": schema,
+            }},
+            "max_tokens": max_tokens, "temperature": 0,
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
+
+    @staticmethod
+    def _decode_completion(result):
         try:
             choice = result["choices"][0]
-            if choice.get("finish_reason") == "length":
-                raise ValueError("truncated response")
+            if choice.get("finish_reason") not in ("stop", None):
+                raise ValueError("incomplete response")
             output = json.loads(choice["message"]["content"])
             if not isinstance(output, dict):
                 raise ValueError("expected object")
             return output
         except (KeyError, IndexError, TypeError, ValueError):
+            raise ProviderError("invalid_llm_response") from None
+
+    def structured(self, system, payload, schema_name, schema, max_tokens=1200):
+        body = self._completion_body(system, payload, schema_name, schema, max_tokens)
+        return self._decode_completion(self._post(
+            self.settings.llm_url, self.settings.llm_key, "/chat/completions", body,
+        ))
+
+    def structured_stream(self, system, payload, schema_name, schema, on_delta, max_tokens=1200):
+        body = self._completion_body(system, payload, schema_name, schema, max_tokens)
+        headers = {"Authorization": "Bearer " + self.settings.llm_key} if self.settings.llm_key else {}
+        url = self.settings.llm_url.rstrip("/") + "/chat/completions"
+        content, finish = "", None
+        try:
+            with self.client.stream("POST", url, headers=headers, json={**body, "stream": True}) as response:
+                response.raise_for_status()
+                if "text/event-stream" not in response.headers.get("content-type", "").lower():
+                    response.read()
+                    return self._decode_completion(response.json())
+                started = time.monotonic()
+                for line in response.iter_lines():
+                    if time.monotonic() - started > 180:
+                        raise ProviderError("provider_timeout")
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    choices = json.loads(data)["choices"]
+                    if not choices:
+                        continue
+                    choice = choices[0]
+                    finish = choice.get("finish_reason") or finish
+                    delta = choice.get("delta", {}).get("content")
+                    if delta:
+                        if not isinstance(delta, str):
+                            raise ValueError("invalid content delta")
+                        content += delta
+                        if len(content) > 64000:
+                            raise ValueError("oversized response")
+                        on_delta(content)
+                if finish != "stop":
+                    raise ValueError("incomplete streamed response")
+                return self._decode_completion({"choices": [
+                    {"message": {"content": content}, "finish_reason": finish}
+                ]})
+        except httpx.TimeoutException:
+            raise ProviderError("provider_timeout") from None
+        except httpx.HTTPStatusError as error:
+            if not content and error.response.status_code in (400, 405, 415, 422):
+                return self.structured(system, payload, schema_name, schema, max_tokens)
+            code = "provider_rate_limited" if error.response.status_code == 429 else "provider_http_error"
+            raise ProviderError(code) from None
+        except httpx.HTTPError:
+            raise ProviderError("provider_unavailable") from None
+        except (KeyError, IndexError, AttributeError, TypeError, ValueError):
             raise ProviderError("invalid_llm_response") from None

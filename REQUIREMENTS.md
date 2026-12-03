@@ -65,6 +65,7 @@ UC-01 FR-01/02/04；UC-02 FR-05/06/07；UC-03 FR-08–11；UC-04 FR-07/12–16�
 - [ ] 串流回答、逐字稿同步高亮、原生播放（自有影片 Media3）、PiP（自有影片）、語音提問、離線筆記/快取、AI 測驗。
 
 ## 審核紀錄
+- 2026-12-03 FR-13–16 合成 SQL 固定 50 題：30/30 事實、10/10 跨片段（3 題 partial）、10/10 拒答；答案關鍵詞與預期證據 ID 檢查全通過。實際三併發，P50 1126 ms、P95 2724 ms。資料、題目、回答、引用與延遲見 `evidence/rag-synthetic-50.json`；執行 `FOCUSFLOW_AI_CONFIG=../cmu_aitcm/.env .venv/bin/python -m scripts.evaluate_rag --output evidence/rag-synthetic-50.json --workers 3`。此為小規模合成題，已逐一閱讀回應，部分回答有額外技術例子，非同手冊的獨立人工 5 分量表。
 - 2026-12-03 FR-10/21 真實語音與腳本：eSpeak 產生英文合成語音、FFmpeg 封裝 MP4、faster-whisper small CPU int8、真實 Embedding/LLM。5.542 秒影片轉錄與索引 2.44 秒，回答正確指出左表，真實腳本產生與核准 2.879 秒。修正 PyAV 19 移除 metadata_errors 造成轉錄失敗，改用 16 kHz PCM ndarray（15 分鐘分塊）；腳本增加證據支持判斷與有限重試。42 passed。Whisper 將 null values 誤辨為 a value，生成畫面仍補充 NULL 示例；教師審核仍必要，中文自然語音與 WER 評測待驗。
 每項完成才新增：需求 ID | commit | 測試命令/環境 | 實際結果 | review 修正 | 外部依賴狀態。
 - FR-01 後端：2026-12-03，Python 3.12、真實 SQLite、Uvicorn loopback TCP；`.venv/bin/python -m pytest -q`：4 passed。涵蓋公開學生註冊、密碼與 session 雜湊、拒絕角色欄位、重複 Email、輸入錯誤遮罩與真實 HTTP。審查後提高 scrypt 成本。Android UI 待驗收，保留未勾選。

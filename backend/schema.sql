@@ -197,3 +197,23 @@ CREATE TRIGGER IF NOT EXISTS course_invalidate_faq AFTER UPDATE OF revision ON c
     DELETE FROM faq_cache WHERE course_id=new.id;
 END;
 
+CREATE TABLE IF NOT EXISTS watch_progress (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    watched_ms INTEGER NOT NULL DEFAULT 0,
+    first_open_at INTEGER NOT NULL,
+    last_open_at INTEGER NOT NULL,
+    completed_at INTEGER,
+    PRIMARY KEY(user_id,course_id,video_id)
+);
+CREATE TABLE IF NOT EXISTS watch_ranges (
+    user_id INTEGER NOT NULL,
+    course_id INTEGER NOT NULL,
+    video_id INTEGER NOT NULL,
+    start_ms INTEGER NOT NULL,
+    end_ms INTEGER NOT NULL CHECK(end_ms>start_ms),
+    PRIMARY KEY(user_id,course_id,video_id,start_ms),
+    FOREIGN KEY(user_id,course_id,video_id) REFERENCES watch_progress(user_id,course_id,video_id) ON DELETE CASCADE
+);
+

@@ -13,6 +13,7 @@ from backend.videos import router as videos_router
 from backend.video_manage import router as video_manage_router
 from backend.ai import AI
 from backend.qa import router as qa_router
+from backend.progress import router as progress_router
 from backend.session import router as session_router
 
 
@@ -36,6 +37,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(videos_router)
     app.include_router(video_manage_router)
     app.include_router(qa_router)
+    app.include_router(progress_router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, error):

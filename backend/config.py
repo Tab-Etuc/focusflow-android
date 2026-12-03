@@ -1,0 +1,41 @@
+from dataclasses import dataclass, field
+import os
+from pathlib import Path
+
+from dotenv import dotenv_values
+
+
+@dataclass(frozen=True)
+class Settings:
+    data_dir: Path
+    session_hours: int = 168
+    daily_questions: int = 5
+    monthly_user_questions: int = 150
+    monthly_total_questions: int = 3000
+    llm_url: str = ""
+    llm_model: str = ""
+    llm_key: str = field(default="", repr=False)
+    embedding_url: str = ""
+    embedding_model: str = ""
+    embedding_key: str = field(default="", repr=False)
+
+    @classmethod
+    def from_env(cls):
+        local = dotenv_values(".env")
+        provider = dotenv_values(os.environ["FOCUSFLOW_AI_CONFIG"]) if os.getenv("FOCUSFLOW_AI_CONFIG") else {}
+        def value(key, default=""):
+            return os.getenv(key) or local.get(key) or (provider.get("AI_" + key) if key.startswith(("LLM_", "EMBEDDING_")) else None) or default
+
+        return cls(
+            data_dir=Path(value("FOCUSFLOW_DATA_DIR", "./data")),
+            session_hours=int(value("FOCUSFLOW_SESSION_HOURS", "168")),
+            daily_questions=int(value("FOCUSFLOW_DAILY_QUESTIONS", "5")),
+            monthly_user_questions=int(value("FOCUSFLOW_MONTHLY_USER_QUESTIONS", "150")),
+            monthly_total_questions=int(value("FOCUSFLOW_MONTHLY_TOTAL_QUESTIONS", "3000")),
+            llm_url=value("LLM_BASE_URL"),
+            llm_model=value("LLM_MODEL"),
+            llm_key=value("LLM_API_KEY"),
+            embedding_url=value("EMBEDDING_BASE_URL"),
+            embedding_model=value("EMBEDDING_MODEL"),
+            embedding_key=value("EMBEDDING_API_KEY"),
+        )

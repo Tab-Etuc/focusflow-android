@@ -66,4 +66,4 @@ UC-01 FR-01/02/04；UC-02 FR-05/06/07；UC-03 FR-08–11；UC-04 FR-07/12–16�
 
 ## 審核紀錄
 每項完成才新增：需求 ID | commit | 測試命令/環境 | 實際結果 | review 修正 | 外部依賴狀態。
-目前尚無功能驗收結果。
+- FR-01 後端：2026-12-03，Python 3.12、真實 SQLite、Uvicorn loopback TCP；`.venv/bin/python -m pytest -q`：4 passed。涵蓋公開學生註冊、密碼與 session 雜湊、拒絕角色欄位、重複 Email、輸入錯誤遮罩與真實 HTTP。審查後提高 scrypt 成本。Android UI 待驗收，保留未勾選。

@@ -1,0 +1,36 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from backend.auth import router as auth_router
+from backend.config import Settings
+from backend.db import Database
+
+
+def create_app(settings: Settings | None = None):
+    @asynccontextmanager
+    async def lifespan(app):
+        app.state.settings = settings or Settings.from_env()
+        app.state.db = Database(app.state.settings.data_dir)
+        yield
+
+    app = FastAPI(title="FocusFlow", lifespan=lifespan)
+    app.include_router(auth_router)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request, error):
+        # Never reflect input passwords or private request fields.
+        return JSONResponse(status_code=422, content={"detail": [
+            {"loc": item["loc"], "msg": item["msg"]} for item in error.errors()
+        ]})
+
+    @app.get("/health")
+    def health():
+        return {"status": "ok"}
+
+    return app
+
+
+app = create_app()

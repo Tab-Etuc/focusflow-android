@@ -25,3 +25,23 @@ CREATE TABLE IF NOT EXISTS audit (
     action TEXT NOT NULL,
     created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS courses (
+    id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL REFERENCES users(id),
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL CHECK(status IN ('draft','published','archived')),
+    revision INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS courses_owner ON courses(owner_id,id);
+CREATE TABLE IF NOT EXISTS enrollments (
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    active INTEGER NOT NULL CHECK(active IN (0,1)),
+    joined_at INTEGER NOT NULL,
+    changed_at INTEGER NOT NULL,
+    PRIMARY KEY(course_id,user_id)
+);
+CREATE INDEX IF NOT EXISTS enrollment_student ON enrollments(user_id,active,course_id);

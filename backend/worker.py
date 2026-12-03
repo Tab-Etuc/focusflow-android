@@ -1,0 +1,137 @@
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import threading
+import time
+
+from backend.ai import AI, ProviderError
+from backend.config import Settings
+from backend.db import Database
+from backend.processing import Span, ProcessingError, claim_job, fail_job, finish_job, heartbeat, parse_captions, recover_stale
+from backend.videos import MAX_FILE, cleanup_media, storage_path
+
+
+class Transcriber:
+    def __init__(self):
+        self.model = None
+
+    def duration(self,path, require_video=True):
+        import av
+        try:
+            with av.open(str(path)) as container:
+                if require_video and not container.streams.video:
+                    raise ProcessingError("video_stream_required")
+                if not container.duration or container.duration<=0:
+                    raise ProcessingError("invalid_video_duration")
+                return round(container.duration/1000)
+        except ProcessingError:
+            raise
+        except (OSError, ValueError, av.FFmpegError):
+            raise ProcessingError("invalid_media") from None
+
+    def __call__(self,path,workdir):
+        import imageio_ffmpeg
+        from faster_whisper import WhisperModel
+        audio = workdir/"audio.wav"
+        try:
+            subprocess.run(
+                [imageio_ffmpeg.get_ffmpeg_exe(),"-nostdin","-v","error","-i",str(path),"-map","0:a:0",
+                 "-ar","16000","-ac","1","-c:a","pcm_s16le","-y",str(audio)],
+                check=True,timeout=1800,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+            )
+        except (OSError,subprocess.SubprocessError):
+            raise ProcessingError("audio_extraction_failed") from None
+        if self.model is None:
+            self.model = WhisperModel(os.getenv("FOCUSFLOW_WHISPER_MODEL","small"),
+                                      device=os.getenv("FOCUSFLOW_WHISPER_DEVICE","cpu"),
+                                      compute_type=os.getenv("FOCUSFLOW_WHISPER_COMPUTE","int8"))
+        language = os.getenv("FOCUSFLOW_WHISPER_LANGUAGE","zh") or None
+        result,_ = self.model.transcribe(str(audio),language=language,beam_size=5,vad_filter=True)
+        return [Span(round(segment.start*1000),round(segment.end*1000),segment.text.strip()) for segment in result]
+
+
+def download_authorized_youtube(job,workdir):
+    if os.getenv("FOCUSFLOW_ALLOW_YOUTUBE_DOWNLOAD")!="1":
+        raise ProcessingError("youtube_captions_or_authorized_download_required")
+    import yt_dlp
+    try:
+        options = {"format":"bestaudio/best","outtmpl":str(workdir/"source.%(ext)s"),"noplaylist":True,
+                   "quiet":True,"no_warnings":True,"socket_timeout":15,"max_filesize":MAX_FILE}
+        with yt_dlp.YoutubeDL(options) as downloader:
+            info = downloader.extract_info("https://www.youtube.com/watch?v="+job["youtube_id"],download=True)
+            path = Path(downloader.prepare_filename(info)).resolve()
+        if not path.is_relative_to(workdir.resolve()) or not path.is_file() or path.stat().st_size>MAX_FILE:
+            raise ProcessingError("youtube_download_failed")
+        return path
+    except (OSError,ValueError,yt_dlp.utils.DownloadError):
+        raise ProcessingError("youtube_download_failed") from None
+
+
+def process_one(db, settings, ai, transcriber):
+    job = claim_job(db)
+    if not job:
+        return False
+    stop = threading.Event()
+
+    def maintain():
+        while not stop.wait(20):
+            if not heartbeat(db,job):
+                break
+
+    thread = threading.Thread(target=maintain,daemon=True)
+    thread.start()
+    try:
+        with db.connect() as conn:
+            caption = conn.execute("SELECT * FROM video_captions WHERE video_id=?", (job["id"],)).fetchone()
+        with tempfile.TemporaryDirectory(prefix="focusflow-",dir=settings.data_dir) as tmp:
+            workdir = Path(tmp)
+            if job["source_kind"]=="local":
+                path = storage_path(settings.data_dir,job["storage_id"])
+                if not path.is_file():
+                    raise ProcessingError("source_file_missing")
+                duration = transcriber.duration(path)
+                spans = parse_captions(caption["content"]) if caption else transcriber(path,workdir)
+            elif caption:
+                duration = caption["duration_ms"]
+                spans = parse_captions(caption["content"])
+            else:
+                path = download_authorized_youtube(job,workdir)
+                duration = transcriber.duration(path,require_video=False)
+                spans = transcriber(path,workdir)
+            finish_job(db,job,spans,duration,ai)
+    except (ProcessingError,ProviderError) as error:
+        fail_job(db,job,str(error))
+    except Exception:
+        # Do not expose media contents, provider bodies or local paths.
+        fail_job(db,job,"processing_failed")
+    finally:
+        stop.set()
+        thread.join(timeout=5)
+    return True
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--once",action="store_true")
+    args = parser.parse_args()
+    settings = Settings.from_env()
+    db = Database(settings.data_dir)
+    ai = AI(settings)
+    transcriber = Transcriber()
+    try:
+        while True:
+            recover_stale(db)
+            cleanup_media(db,settings.data_dir)
+            worked = process_one(db,settings,ai,transcriber)
+            if args.once:
+                break
+            if not worked:
+                time.sleep(2)
+    finally:
+        ai.close()
+
+
+if __name__ == "__main__":
+    main()

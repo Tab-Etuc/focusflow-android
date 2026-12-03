@@ -73,6 +73,22 @@ def _upload(conn, user, course_id, upload_id):
     return row
 
 
+def cleanup_media(db,directory):
+    with db.transaction() as conn:
+        conn.execute("DELETE FROM uploads WHERE claimed=0 AND created_at<?",(int(time.time())-86400,))
+        identifiers=conn.execute("SELECT storage_id FROM media_cleanup ORDER BY created_at LIMIT 100").fetchall()
+        for row in identifiers:
+            identifier=row["storage_id"]
+            referenced=conn.execute("SELECT 1 FROM videos WHERE storage_id=? UNION ALL SELECT 1 FROM uploads WHERE id=? LIMIT 1",
+                                    (identifier,identifier)).fetchone()
+            try:
+                if not referenced:
+                    storage_path(directory,identifier).unlink(missing_ok=True)
+            except OSError:
+                continue
+            conn.execute("DELETE FROM media_cleanup WHERE storage_id=?",(identifier,))
+
+
 def _file_digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()

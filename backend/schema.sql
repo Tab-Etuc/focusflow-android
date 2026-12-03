@@ -99,4 +99,52 @@ CREATE TABLE IF NOT EXISTS video_batch_items (
 );
 CREATE INDEX IF NOT EXISTS batch_items_batch ON video_batch_items(batch_id,id);
 CREATE INDEX IF NOT EXISTS videos_queue ON videos(status,id);
+CREATE TABLE IF NOT EXISTS video_captions (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    duration_ms INTEGER NOT NULL CHECK(duration_ms>0),
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS segments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    start_ms INTEGER NOT NULL CHECK(start_ms>=0),
+    end_ms INTEGER NOT NULL CHECK(end_ms>start_ms),
+    text TEXT NOT NULL,
+    terms TEXT NOT NULL,
+    vector BLOB NOT NULL,
+    model TEXT NOT NULL,
+    dimension INTEGER NOT NULL CHECK(dimension>0)
+);
+CREATE INDEX IF NOT EXISTS segments_video ON segments(video_id,start_ms,id);
+CREATE VIRTUAL TABLE IF NOT EXISTS segments_fts USING fts5(terms,content='segments',content_rowid='id');
+CREATE TRIGGER IF NOT EXISTS segments_insert AFTER INSERT ON segments BEGIN
+    INSERT INTO segments_fts(rowid,terms) VALUES(new.id,new.terms);
+END;
+CREATE TRIGGER IF NOT EXISTS segments_delete AFTER DELETE ON segments BEGIN
+    INSERT INTO segments_fts(segments_fts,rowid,terms) VALUES('delete',old.id,old.terms);
+END;
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    course_id INTEGER REFERENCES courses(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    target_id INTEGER,
+    created_at INTEGER NOT NULL,
+    read_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS notifications_user ON notifications(user_id,id);
+CREATE UNIQUE INDEX IF NOT EXISTS video_ready_notice ON notifications(user_id,course_id,kind,target_id) WHERE kind='video_ready';
+CREATE TABLE IF NOT EXISTS media_cleanup (
+    storage_id TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE TRIGGER IF NOT EXISTS cleanup_unclaimed_upload AFTER DELETE ON uploads WHEN old.claimed=0 BEGIN
+    INSERT OR IGNORE INTO media_cleanup(storage_id) VALUES(old.id);
+END;
+CREATE TRIGGER IF NOT EXISTS cleanup_deleted_video AFTER DELETE ON videos WHEN old.storage_id IS NOT NULL BEGIN
+    INSERT OR IGNORE INTO media_cleanup(storage_id) VALUES(old.storage_id);
+END;
 

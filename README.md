@@ -6,6 +6,10 @@
 
 Kotlin / Jetpack Compose / Media3；FastAPI / SQLite / FTS5；獨立 FFmpeg / faster-whisper worker；可配置的 LLM 與 Embedding API。中文 BM25 + 向量 + RRF、課程權限隔離、真實來源時間戳、FAQ 快取、互動測驗、加密離線筆記、真正模型串流及限時授權離線教材。
 
+## 新環境重建
+
+完整 clone、依賴安裝、私有設定、正式資料與 APK 簽章遷移流程見 [新環境遷移指引](docs/MIGRATION.md)；[設定範例](docs/config.example) 隨 Git 取得。
+
 ## 本地執行
 
 ```bash

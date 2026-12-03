@@ -9,6 +9,7 @@ from backend.config import Settings
 from backend.db import Database
 from backend.courses import router as courses_router
 from backend.enrollment import router as enrollment_router
+from backend.videos import router as videos_router
 from backend.session import router as session_router
 
 
@@ -24,6 +25,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(session_router)
     app.include_router(courses_router)
     app.include_router(enrollment_router)
+    app.include_router(videos_router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, error):

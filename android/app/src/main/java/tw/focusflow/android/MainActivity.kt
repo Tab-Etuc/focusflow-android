@@ -44,6 +44,7 @@ fun FocusFlow(store:SessionStore) {
         store.save(token)
         credential=token
         user=response.optJSONObject("user")
+        user?.let { store.rememberIdentity(it.optLong("id"),response.optLong("expires_at")) }
         stack.clear();stack.add(Destination("home"))
     }
     LaunchedEffect(credential,endpoint,restoreAttempt) {
@@ -60,6 +61,7 @@ fun FocusFlow(store:SessionStore) {
     val api=remember(endpoint,credential){Api(endpoint,credential)}
     val page=stack.last()
     val current=user
+    var offlineNotes by remember { mutableStateOf(false) }
     fun go(destination:Destination) { stack.add(destination) }
     fun back(){ if(stack.size>1) stack.removeAt(stack.lastIndex) }
     BackHandler(stack.size>1) { back() }
@@ -75,10 +77,17 @@ fun FocusFlow(store:SessionStore) {
         Box(Modifier.fillMaxSize().padding(padding)) {
             when {
                 restoring -> Column(Modifier.padding(24.dp)){ LinearProgressIndicator(Modifier.fillMaxWidth());Text("正在驗證登入狀態…") }
-                restoreError.isNotBlank() && credential!=null && current==null -> Page {
-                    Heading("連線中斷",restoreError)
-                    Action("重試"){restoreAttempt++}
-                    LinkButton("清除本機登入狀態"){signOut();restoreError=""}
+                restoreError.isNotBlank() && credential!=null && current==null -> {
+                    val owner=store.offlineOwner()
+                    if(offlineNotes && owner!=null) {
+                        BackHandler { offlineNotes=false }
+                        Column { LinkButton("返回連線畫面"){offlineNotes=false};Notes(store,owner) }
+                    } else Page {
+                        Heading("連線中斷",restoreError)
+                        Action("重試"){offlineNotes=false;restoreAttempt++}
+                        if(owner!=null) Action("離線筆記"){offlineNotes=true}
+                        LinkButton("清除本機登入狀態"){signOut();restoreError="";offlineNotes=false}
+                    }
                 }
                 current==null -> AuthScreen(endpoint,{ new ->
                     val validated=validateEndpoint(new);store.saveEndpoint(validated);endpoint=validated;signOut()
@@ -91,6 +100,7 @@ fun FocusFlow(store:SessionStore) {
                         "courses" -> Courses(api,role,nav)
                         "course" -> Course(api,role,page.course,nav)
                         "lesson" -> Lesson(api,page.course,page.id,page.start)
+                        "notes" -> Notes(store,current.getLong("id"))
                         "roster" -> Roster(api,page.course)
                         "videos" -> ManageVideos(api,page.course)
                         "scripts" -> Scripts(api,page.course)
@@ -101,6 +111,7 @@ fun FocusFlow(store:SessionStore) {
                         "profile" -> Profile(api,{ response ->
                             if(response.has("access_token")) {
                                 val token=response.getString("access_token");store.save(token);credential=token
+                                store.rememberIdentity(current.getLong("id"),response.optLong("expires_at"))
                             }
                             response.optJSONObject("user")?.let { user=it }
                         })
@@ -190,6 +201,7 @@ fun Home(api:Api,user:JSONObject,go:(Destination)->Unit) {
         if(role=="student") {
             Tile("短影音牆","依課程觀看教學短片"){go(Destination("shorts"))}
             Tile("LINE 助教","綁定並切換提問課程"){go(Destination("line"))}
+            Tile("離線筆記","在手機保存個人學習筆記"){go(Destination("notes"))}
         }
         if(role=="admin") Tile("使用者管理","建立、停用及維護角色"){go(Destination("users"))}
         Tile("通知中心","課程更新與系統公告"){go(Destination("notifications"))}

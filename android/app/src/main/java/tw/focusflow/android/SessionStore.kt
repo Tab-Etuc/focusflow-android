@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -41,5 +42,34 @@ class SessionStore(context: Context) {
         cipher.updateAAD(endpoint().toByteArray())
         cipher.doFinal(data.copyOfRange(12,data.size)).toString(Charsets.UTF_8)
     }.getOrNull()
-    fun clear() { prefs.edit().remove("session").apply() }
+    fun rememberIdentity(userId: Long, expiresAt: Long) {
+        prefs.edit().putLong("owner",userId).putLong("expiry",expiresAt).apply()
+    }
+    fun offlineOwner(): Long? =
+        prefs.getLong("owner",0L).takeIf { it>0 && restore()!=null &&
+            prefs.getLong("expiry",0L)>System.currentTimeMillis()/1000 }
+
+    private fun noteKey(owner:Long):String {
+        val digest=MessageDigest.getInstance("SHA-256").digest("${endpoint()}:$owner".toByteArray())
+        return "note_"+Base64.encodeToString(digest,Base64.NO_WRAP or Base64.URL_SAFE)
+    }
+    fun saveNote(owner:Long,text:String) {
+        require(text.length<=20000)
+        val name=noteKey(owner)
+        if(text.isEmpty()) { prefs.edit().remove(name).apply();return }
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE,key())
+        cipher.updateAAD(name.toByteArray())
+        prefs.edit().putString(name,Base64.encodeToString(cipher.iv+cipher.doFinal(text.toByteArray()),Base64.NO_WRAP)).apply()
+    }
+    fun loadNote(owner:Long):String=runCatching {
+        val name=noteKey(owner)
+        val value=prefs.getString(name,null) ?: return ""
+        val data=Base64.decode(value,Base64.NO_WRAP)
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,data.copyOfRange(0,12)))
+        cipher.updateAAD(name.toByteArray())
+        cipher.doFinal(data.copyOfRange(12,data.size)).toString(Charsets.UTF_8)
+    }.getOrDefault("")
+    fun clear() { prefs.edit().remove("session").remove("owner").remove("expiry").apply() }
 }

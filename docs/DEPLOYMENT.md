@@ -2,7 +2,7 @@
 
 ## 狀態
 
-2026-12-03：獨立 API 與 Worker 已安裝為 systemd user services，API 僅聽 127.0.0.1:8766；Tailscale Funnel 使用獨立 HTTPS 8443。現有 CodexPro 連線保持原設定。公開安裝頁、QR、APK、健康檢查與授權 HTTP/RAG/Range 已從伺服器經 HTTPS 驗證。尚無實體外網手機實測。
+2026-12-03：獨立 API 與 Worker 已安裝為 systemd user services，API 僅聽 127.0.0.1:8766；Tailscale Funnel 使用獨立 HTTPS 8443。現有 CodexPro 連線保持原設定。公開安裝頁、QR、APK、健康檢查與授權 HTTP/RAG/Range 已從伺服器經 HTTPS 驗證。2026-12-04：v0.3.0 簽章 APK 2,183,956 bytes，SHA-256 4a015ca9173719bbaaef7fe8b7243c88ab2be86ce20b13b0ae4c7f5c897aba50；公開下載雜湊一致、Android 15 模擬器正式 APK HTTPS 登入及課程列表通過。尚無實體外網手機實測。
 
 ## 建置
 
@@ -20,7 +20,7 @@ tailscale funnel --bg --https=8443 --yes http://127.0.0.1:8766
 
 已存在專案簽章時，JDK 21 / SDK 35：
 ```bash
-.venv/bin/python -m scripts.build_release --api-url https://YOUR-HOST:8443 --version 0.2.0
+.venv/bin/python -m scripts.build_release --api-url https://YOUR-HOST:8443 --version 0.3.0
 ```
 簽章檔位於 ~/.config/focusflow-signing/，私鑰與口令須保管及備份。腳本將 APK 原子寫入 data/releases/focusflow.apk，安裝頁直接提供 APK 與 QR。
 

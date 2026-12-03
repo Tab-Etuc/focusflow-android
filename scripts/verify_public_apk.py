@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import time
 from xml.etree import ElementTree as ET
@@ -49,11 +50,31 @@ def main():
         x,y=(coords[0]+coords[2])//2,(coords[1]+coords[3])//2
         run("shell","input","tap",str(x),str(y))
     account=json.loads((Path.home()/".config/focusflow/demo-credentials.json").read_text())["student"]
-    click(find("Email"))
-    run("shell","input","text",account["email"])
-    click(find("密碼"))
-    run("shell","input","text",account["password"])
-    run("shell","input","keyevent","4")
+    def field(password):
+        return next(n for n in tree().iter("node")
+                    if n.get("class")=="android.widget.EditText"
+                    and (n.get("password")=="true")==password)
+
+    def enter(value,password=False):
+        # Compose can drop or duplicate early key events before focus settles.
+        for _ in range(3):
+            click(field(password))
+            time.sleep(.8)
+            run("shell","input","keyevent","123")
+            run("shell","input","keyevent",*(["67"]*(len(value)+16)))
+            for start in range(0,len(value),4):
+                run("shell","input","text",shlex.quote(value[start:start+4]))
+                time.sleep(.12)
+            run("shell","input","keyevent","4")
+            time.sleep(.3)
+            actual=field(password).get("text","")
+            if (len(actual)==len(value) if password else actual==value):
+                return
+        raise RuntimeError("Login field input verification failed")
+
+    find("Email")
+    enter(account["email"])
+    enter(account["password"],password=True)
     click(find("登入",clickable=True))
     find("你好，FocusFlow student")
     click(find("我的課程",clickable=True))

@@ -4,7 +4,7 @@
 
 ## 架構
 
-Kotlin / Jetpack Compose / Media3；FastAPI / SQLite / FTS5；獨立 FFmpeg / faster-whisper worker；可配置的 LLM 與 Embedding API。中文 BM25 + 向量 + RRF、課程權限隔離、真實來源時間戳、FAQ 快取、互動測驗、加密離線筆記。
+Kotlin / Jetpack Compose / Media3；FastAPI / SQLite / FTS5；獨立 FFmpeg / faster-whisper worker；可配置的 LLM 與 Embedding API。中文 BM25 + 向量 + RRF、課程權限隔離、真實來源時間戳、FAQ 快取、互動測驗、加密離線筆記、真正模型串流及限時授權離線教材。
 
 ## 本地執行
 
@@ -31,12 +31,17 @@ JDK 21、Android SDK 35，在 android/ 執行：
 ```
 正式 APK 由獨立 release key 簽署，部署腳本可預先填入 HTTPS API 網址。公開安裝頁提供 APK 與 QR。
 
-## 驗證（2026-12-03）
+## v0.3.0 驗證（2026-12-04）
 
-- 後端：46 項 pytest 通過，含真實 SQLite、HTTP、FFmpeg、媒體 Range、權限、問答、測驗及外部 adapter 隔離測試。
-- AI：真實英文合成語音 Whisper→Embedding→LLM→引用、短影音腳本與測驗批改通過；固定合成 SQL 題庫 50/50 自動檢查，P50 1126 ms / P95 2724 ms。不是原手冊同題人工評分。
-- Android 15 模擬器：6/6 真實 UI 整合測試；Debug / Release / Lint 通過。v0.2.0 Release APK 2,134,804 bytes，v2/v3 簽章通過。
-- 正式 HTTPS：API、Worker、安裝頁、QR、APK、登入、課程指派、RAG 與 Range 實測通過。
-- 待驗收：LINE、YouTube OAuth、SMTP 真實帳號；中文自然語音、完整 UI/NFR、實體外網手機；模型 token 串流與受保護教材的離線快取尚未實作。
+- 後端：65 項 pytest 通過，含 SQLite、HTTP、FFmpeg、媒體 Range、權限、問答、測驗及外部 adapter 隔離測試。
+- Android 15 模擬器：三角色共 13 個代表性情境分次通過；新測驗生成本輪曾遇 provider 503，改進錯誤處理後，以明確標記的預先生成合成測驗驗證作答及真實批改。Debug / Release / Lint 通過。
+- Release APK：2,183,956 bytes，v2/v3 簽章通過；公開 HTTPS 安裝、登入、課程列表、QR、下載 SHA-256、匿名教材拒絕及服務健康檢查通過。
+- AI：固定合成 SQL 題庫 50/50 自動檢查（先前非串流 P50 1126 ms / P95 2724 ms）；本輪真實 SSE 有 42 次草稿更新、斷線恢復通過，但首段 65.372 秒、完成 93.936 秒，模型延遲仍須觀察。
+- 中文合成語音：19.667 秒影片處理 2.449 秒，CER 18.52%，word timestamps 最大起訖誤差 407 ms。
+- 本地 HTTP：20 併發、500 次請求零錯誤，388.09 req/s，API P95 58.05–59.26 ms，RSS 84.25 MiB（不含模型或影音傳輸）。
+- 離線教材：教師 opt-in、限時一小時、AES-GCM / Android Keystore、SHA-256、離線播放、帳號隔離與篡改拒絕；完整離線撤權最遲在租約到期生效。
+- 備份及隔離實際還原：1.161 秒（小型合成示範資料）。
+
+LINE、YouTube OAuth、SMTP 正式串接依需求延後。仍待自然真人中文語音、真實新測驗生成穩定性、實體手機外網及 TalkBack/字體縮放完整實測；原手冊 50 題同題人工評分亦尚未取得。
 
 憑證、私有資料庫、真實教材、簽章私鑰與建置產物不得提交至 Git。

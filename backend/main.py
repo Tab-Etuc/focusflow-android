@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from backend.auth import router as auth_router
 from backend.config import Settings
 from backend.db import Database
+from backend.session import router as session_router
 
 
 def create_app(settings: Settings | None = None):
@@ -18,6 +19,7 @@ def create_app(settings: Settings | None = None):
 
     app = FastAPI(title="FocusFlow", lifespan=lifespan)
     app.include_router(auth_router)
+    app.include_router(session_router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, error):

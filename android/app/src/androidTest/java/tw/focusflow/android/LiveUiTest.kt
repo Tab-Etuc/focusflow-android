@@ -71,6 +71,10 @@ class LiveUiTest {
             input("完整 Email","student@example.test")
             tap("指派修課")
             await("修課中")
+            tap("撤銷修課")
+            await("已撤銷")
+            tap("重新指派")
+            await("修課中")
         }
     }
 
@@ -213,6 +217,55 @@ class LiveUiTest {
             tap("返回離線教材")
             tap("刪除離線教材")
             await("目前沒有有效的離線教材")
+        }
+    }
+
+    @Test fun studentRegistersRestoresAndLogsOut() {
+        val store=SessionStore(InstrumentationRegistry.getInstrumentation().targetContext)
+        store.clear()
+        store.saveEndpoint(requireNotNull(args.getString("endpoint")))
+        ActivityScenario.launch(MainActivity::class.java).use {activity->
+            tap("學生自助註冊")
+            input("姓名","New UI Student")
+            input("Email","new-ui-"+java.util.UUID.randomUUID()+"@example.test")
+            input("密碼",requireNotNull(args.getString("smoke_password")))
+            tap("註冊並登入")
+            await("你好，New UI Student")
+            activity.recreate()
+            await("你好，New UI Student")
+            tap("我的課程")
+            await("目前沒有資料")
+            tap("登出")
+            await("學生自助註冊")
+            org.junit.Assert.assertNull(store.restore())
+        }
+    }
+
+    @Test fun adminAnnouncementAndStudentRead() {
+        login("admin").use {
+            tap("通知中心")
+            input("標題","Synthetic UI announcement")
+            input("內容","Announcement body")
+            tap("發送公告")
+            await("公告已發送")
+        }
+        login("student").use {
+            tap("通知中心")
+            tap("未讀 · Synthetic UI announcement")
+            await("Synthetic UI announcement")
+            tap("全部標為已讀")
+        }
+    }
+
+    @Test fun teacherAccessibleControls() {
+        login("teacher").use {
+            tap("課程管理")
+            tap("Synthetic SQL")
+            tap("影片管理")
+            await("我有權使用及處理這些教材")
+            val checkbox=compose.onNode(hasText("我有權使用及處理這些教材") and isToggleable())
+            checkbox.performScrollTo().assertIsOff().performClick().assertIsOn()
+            checkbox.performClick().assertIsOff()
         }
     }
 

@@ -233,7 +233,7 @@ fun UserCard(api:Api,row:JSONObject,refresh:()->Unit) {
     Section(row.string("email")) {
         Field("姓名",name,{name=it})
         Choice("角色",role,roleNames){role=it}
-        Row{Checkbox(active,{active=it});Text("啟用帳號",Modifier.padding(top=12.dp))}
+        CheckOption("啟用帳號",active){active=it}
         Action("儲存",!op.busy){op.run{api.json("/admin/users/${row.optLong("id")}","PATCH",obj("name" to name,"role" to role,"active" to active));refresh()}}
         OperationStatus(op)
     }

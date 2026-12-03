@@ -102,8 +102,8 @@ fun Assets(api:Api,course:Long) {
                 Choice("已核准腳本",scriptId,scripts.associate{it.optLong("id").toString() to it.string("topic")}){scriptId=it}
                 Field("成品標題",title,{title=it})
                 Action(if(file==null)"選擇 MP4" else "已選擇 MP4",!op.busy){picker.launch(arrayOf("video/mp4"))}
-                Row{Checkbox(disclose,{disclose=it});Text("已揭露 AI 輔助製作",Modifier.padding(top=12.dp))}
-                Row{Checkbox(consent,{consent=it});Text("同意上傳及發布至 YouTube",Modifier.padding(top=12.dp))}
+                CheckOption("已揭露 AI 輔助製作",disclose){disclose=it}
+                CheckOption("同意上傳及發布至 YouTube",consent){consent=it}
                 Action("建立成品",!op.busy && file!=null && scriptId.isNotBlank() && title.isNotBlank() && disclose && consent){op.run("成品已建立"){
                     val selected=scripts.first{it.optLong("id").toString()==scriptId}
                     val upload=api.upload(context,course,file!!)

@@ -77,7 +77,7 @@ fun ManageVideos(api:Api,course:Long) {
             Field("YouTube 網址，每行一支",urls,{urls=it},lines=3)
             Action("選擇本機影片（最多 10 支）",!op.busy){picker.launch(arrayOf("video/*"))}
             Text("已選擇 ${files.size} 支影片")
-            Row { Checkbox(consent,{consent=it});Text("我有權使用及處理這些教材",Modifier.padding(top=12.dp)) }
+            CheckOption("我有權使用及處理這些教材",consent){consent=it}
             if(op.busy) LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth())
             Action("建立批次",!op.busy && consent && (files.isNotEmpty()||urls.isNotBlank())) {op.run("批次已建立"){
                 val links=urls.lines().map{it.trim()}.filter{it.isNotBlank()}
@@ -162,8 +162,8 @@ fun VideoAdmin(api:Api,course:Long,video:JSONObject,refresh:()->Unit) {
             Remote("youtube-$id",{api.json(root+"/youtube")}){status,reload->
                 Text("YouTube："+statusName(status.string("status")))
                 if(status.string("status") in listOf("not_uploaded","upload_failed")) {
-                    Row {Checkbox(youtubeConsent,{youtubeConsent=it});Text("我同意不公開上傳；持連結者可能觀看。",Modifier.padding(top=12.dp))}
-                    Row {Checkbox(aiDisclosed,{aiDisclosed=it});Text("含需揭露的 AI 合成內容",Modifier.padding(top=12.dp))}
+                    CheckOption("我同意不公開上傳；持連結者可能觀看。",youtubeConsent){youtubeConsent=it}
+                    CheckOption("含需揭露的 AI 合成內容",aiDisclosed){aiDisclosed=it}
                     Action("上傳至 YouTube",!op.busy && youtubeConsent){op.run{
                         api.json(root+"/youtube","POST",obj("consent" to true,"ai_disclosed" to aiDisclosed));reload()
                     }}

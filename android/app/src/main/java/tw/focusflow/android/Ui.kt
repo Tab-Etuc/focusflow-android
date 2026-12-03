@@ -6,9 +6,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -50,20 +57,20 @@ class Operation(private val scope: CoroutineScope) {
 }
 @Composable fun OperationStatus(op: Operation) {
     if(op.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if(op.notice.isNotBlank()) Text(op.notice,color=if(op.error) MaterialTheme.colorScheme.error else Teal)
+    if(op.notice.isNotBlank()) Text(op.notice,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite},color=if(op.error) MaterialTheme.colorScheme.error else Teal)
 }
 @Composable fun Page(content: @Composable ColumnScope.()->Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement=Arrangement.spacedBy(14.dp),content=content)
 }
 @Composable fun Heading(title:String,description:String="") {
-    Text(title,style=MaterialTheme.typography.headlineMedium,color=Ink)
+    Text(title,modifier=Modifier.semantics {heading()},style=MaterialTheme.typography.headlineMedium,color=Ink)
     if(description.isNotBlank()) Text(description,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
 }
 @Composable fun Section(title:String,content:@Composable ColumnScope.()->Unit) {
     Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            Text(title,style=MaterialTheme.typography.titleMedium,color=Teal)
+            Text(title,modifier=Modifier.semantics {heading()},style=MaterialTheme.typography.titleMedium,color=Teal)
             content()
         }
     }
@@ -76,6 +83,13 @@ class Operation(private val scope: CoroutineScope) {
 @Composable fun Action(label:String,enabled:Boolean=true,action:()->Unit) {
     Button(onClick=action,enabled=enabled,modifier=Modifier.fillMaxWidth()) { Text(label) }
 }
+@Composable fun CheckOption(label:String,checked:Boolean,onChange:(Boolean)->Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(value=checked,role=Role.Checkbox,onValueChange=onChange),
+        verticalAlignment=Alignment.CenterVertically) {
+        Checkbox(checked,onCheckedChange=null,modifier=Modifier.padding(horizontal=12.dp))
+        Text(label)
+    }
+}
 @Composable fun LinkButton(label:String,action:()->Unit) { TextButton(onClick=action) { Text(label) } }
 @Composable fun Choice(label:String,value:String,choices:Map<String,String>,onChange:(String)->Unit) {
     var expanded by remember { mutableStateOf(false) }
@@ -87,7 +101,7 @@ class Operation(private val scope: CoroutineScope) {
     }
 }
 @Composable fun Tile(title:String,subtitle:String="",action:()->Unit) {
-    Card(Modifier.fillMaxWidth().clickable(onClick=action),colors=CardDefaults.cardColors(containerColor=Color.White)) {
+    Card(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(role=Role.Button,onClick=action),colors=CardDefaults.cardColors(containerColor=Color.White)) {
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
             Text(title,style=MaterialTheme.typography.titleMedium,color=Ink)
             if(subtitle.isNotBlank()) Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)

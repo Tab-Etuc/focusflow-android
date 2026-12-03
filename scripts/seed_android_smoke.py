@@ -1,5 +1,7 @@
 """Populate a new isolated database for the Android UI smoke test."""
+import json
 import os
+import time
 import subprocess
 from pathlib import Path
 
@@ -51,6 +53,22 @@ def main():
         response=client.get(root+f"/videos/{video}",headers=student)
         response.raise_for_status()
         assert response.json()["status"]=="completed",response.json()
+        # Deterministic, source-supported cached quiz for UI grading coverage.
+        # Set FOCUSFLOW_UI_LIVE_QUIZ=1 to test provider generation independently.
+        if os.getenv("FOCUSFLOW_UI_LIVE_QUIZ") != "1":
+            with client.app.state.db.transaction() as conn:
+                segment=conn.execute("SELECT id FROM segments WHERE video_id=?",(video,)).fetchone()[0]
+                course_id=int(root.split("/")[-1])
+                revision=conn.execute("SELECT revision FROM courses WHERE id=?",(course_id,)).fetchone()[0]
+                evidence=[segment]
+                questions=[
+                    {"question":"LEFT JOIN 保留哪一張表的全部資料列？","options":["左表","右表","皆不保留","只有配對列"],"correct_index":0,"explanation":"LEFT JOIN 保留左表所有資料列。","cited_ids":evidence},
+                    {"question":"沒有配對時，右表欄位填入什麼？","options":["NULL","0","空字串","任意值"],"correct_index":0,"explanation":"沒有配對的右表欄位填入 NULL。","cited_ids":evidence},
+                    {"question":"左表中沒有配對的資料列是否保留？","options":["是","否","只保留右表","教材未提及"],"correct_index":0,"explanation":"左表所有資料列都會保留。","cited_ids":evidence},
+                ]
+                conn.execute("INSERT INTO quizzes(course_id,video_id,revision,status,content,updated_at) VALUES(?,?,?,'ready',?,?)",
+                             (course_id,video,revision,json.dumps({"questions":questions},ensure_ascii=False),int(time.time())))
+
     path.unlink()
     print("Synthetic accounts, video and live embeddings ready.")
 

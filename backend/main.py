@@ -26,6 +26,8 @@ from backend.short_assets import router as short_assets_router
 from backend.youtube import YouTube
 from backend.lecture_youtube import router as lecture_youtube_router
 from backend.quiz import router as quiz_router
+from backend.public import router as public_router
+from backend.limits import RequestLimits
 
 
 def create_app(settings: Settings | None = None):
@@ -45,6 +47,7 @@ def create_app(settings: Settings | None = None):
             app.state.youtube.close()
 
     app = FastAPI(title="FocusFlow", lifespan=lifespan)
+    app.add_middleware(RequestLimits)
     app.include_router(auth_router)
     app.include_router(session_router)
     app.include_router(profile_router)
@@ -62,6 +65,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(short_assets_router)
     app.include_router(lecture_youtube_router)
     app.include_router(quiz_router)
+    app.include_router(public_router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, error):

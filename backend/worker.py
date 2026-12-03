@@ -113,6 +113,8 @@ def process_one(db, settings, ai, transcriber):
 
 
 def main():
+    from backend.short_assets import maintain_youtube
+    from backend.youtube import YouTube
     parser = argparse.ArgumentParser()
     parser.add_argument("--once",action="store_true")
     args = parser.parse_args()
@@ -120,10 +122,12 @@ def main():
     db = Database(settings.data_dir)
     ai = AI(settings)
     transcriber = Transcriber()
+    youtube = YouTube.from_env()
     try:
         while True:
             recover_stale(db)
             cleanup_media(db,settings.data_dir)
+            maintain_youtube(db,youtube)
             worked = process_one(db,settings,ai,transcriber)
             if args.once:
                 break
@@ -131,6 +135,7 @@ def main():
                 time.sleep(2)
     finally:
         ai.close()
+        youtube.close()
 
 
 if __name__ == "__main__":

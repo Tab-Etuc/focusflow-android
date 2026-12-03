@@ -1,0 +1,225 @@
+"""Reviewable short-video assets with explicit upload and publication states."""
+import base64
+import json
+import time
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+
+from backend.ai import ProviderError
+from backend.courses import MANAGERS, record, require_course
+from backend.session import require_role
+from backend.short_scripts import enabled, lookup
+from backend.videos import _upload, storage_path
+
+router=APIRouter(tags=["short assets"])
+
+
+class Asset(BaseModel):
+    version:int=Field(ge=1)
+    title:str=Field(min_length=1,max_length=100)
+    upload_id:str=Field(min_length=32,max_length=32)
+    ai_disclosed:bool
+    consent:bool
+
+
+class Review(BaseModel):
+    version:int=Field(ge=1)
+    decision:Literal["approve","reject"]
+    reason:str=Field(default="",max_length=1000)
+
+
+def find_asset(conn,course_id,asset_id):
+    row=conn.execute("SELECT * FROM short_assets WHERE id=? AND course_id=?",(asset_id,course_id)).fetchone()
+    if not row:
+        raise HTTPException(404,{"code":"short_asset_not_found"})
+    return row
+
+
+def current_script(conn,course_id,script_id,version,revision):
+    script=lookup(conn,course_id,script_id)
+    if script["status"]!="approved" or script["current_version"]!=version:
+        raise HTTPException(409,{"code":"script_not_approved"})
+    approved=conn.execute("SELECT revision FROM short_versions WHERE script_id=? AND version=?",(script_id,version)).fetchone()
+    if approved["revision"]!=revision:
+        raise HTTPException(409,{"code":"course_changed"})
+    return script
+
+
+@router.get("/courses/{course_id}/short-assets")
+def list_assets(course_id:int,request:Request,user=Depends(require_role(*MANAGERS))):
+    enabled()
+    with request.app.state.db.connect() as conn:
+        require_course(conn,user,course_id,manage=True)
+        return {"items":[dict(row) for row in conn.execute(
+            "SELECT * FROM short_assets WHERE course_id=? ORDER BY id DESC LIMIT 100",(course_id,))]}
+
+
+@router.post("/courses/{course_id}/short-scripts/{script_id}/assets",status_code=201)
+def add_asset(course_id:int,script_id:int,body:Asset,request:Request,user=Depends(require_role(*MANAGERS))):
+    enabled()
+    if not body.ai_disclosed or not body.consent or not body.title.strip():
+        raise HTTPException(422,{"code":"disclosure_and_consent_required"})
+    state=request.app.state
+    with state.db.transaction() as conn:
+        course=require_course(conn,user,course_id,manage=True)
+        current_script(conn,course_id,script_id,body.version,course["revision"])
+        upload=_upload(conn,user,course_id,body.upload_id)
+        if not upload["digest"] or upload["claimed"]:
+            raise HTTPException(409,{"code":"upload_unavailable"})
+        if not upload["filename"].lower().endswith(".mp4"):
+            raise HTTPException(422,{"code":"short_mp4_required"})
+        conn.execute("UPDATE uploads SET claimed=1 WHERE id=?",(body.upload_id,))
+        asset_id=conn.execute(
+            """INSERT INTO short_assets(course_id,script_id,script_version,owner_id,storage_id,title,status,review_version,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,'queued',1,?,?)""",
+            (course_id,script_id,body.version,user["id"],body.upload_id,body.title.strip(),int(time.time()),int(time.time()))).lastrowid
+        record(conn,user,f"short_asset_created:{asset_id}")
+        return dict(find_asset(conn,course_id,asset_id))
+
+
+@router.post("/courses/{course_id}/short-assets/{asset_id}/upload")
+def upload_asset(course_id:int,asset_id:int,request:Request,user=Depends(require_role(*MANAGERS))):
+    enabled()
+    state=request.app.state
+    if not state.youtube.configured:
+        raise HTTPException(503,{"code":"youtube_not_configured"})
+    with state.db.transaction() as conn:
+        course=require_course(conn,user,course_id,manage=True)
+        row=find_asset(conn,course_id,asset_id)
+        current_script(conn,course_id,row["script_id"],row["script_version"],course["revision"])
+        if row["status"] not in ("queued","upload_failed"):
+            raise HTTPException(409,{"code":"upload_not_retryable"})
+        path=storage_path(state.settings.data_dir,row["storage_id"])
+        if not path.exists():
+            raise HTTPException(409,{"code":"upload_file_missing"})
+        conn.execute("UPDATE short_assets SET status='uploading',error=NULL,review_version=review_version+1,updated_at=? WHERE id=?",(int(time.time()),asset_id))
+    identifier=None
+    try:
+        identifier=state.youtube.upload(path,row["title"],"AI 輔助教學短影音；已由課程教師確認腳本。",True)
+        status,error="uploaded",None
+    except ProviderError as exc:
+        status,error=("upload_unknown" if exc.code=="youtube_upload_unknown" else "upload_failed"),exc.code
+    except Exception:
+        status,error="upload_unknown","youtube_upload_unknown"
+    with state.db.transaction() as conn:
+        # Persist provider result even if the course was concurrently removed.
+        changed=conn.execute("UPDATE short_assets SET status=?,youtube_id=?,error=?,updated_at=? WHERE id=? AND status='uploading'",
+                             (status,identifier,error,int(time.time()),asset_id)).rowcount
+        if not changed and identifier:
+            conn.execute("INSERT OR IGNORE INTO youtube_cleanup(youtube_id) VALUES(?)",(identifier,))
+        return dict(find_asset(conn,course_id,asset_id)) if changed else {"status":"removed"}
+
+
+@router.post("/courses/{course_id}/short-assets/{asset_id}/review")
+def review_asset(course_id:int,asset_id:int,body:Review,request:Request,user=Depends(require_role(*MANAGERS))):
+    enabled()
+    state=request.app.state
+    with state.db.transaction() as conn:
+        course=require_course(conn,user,course_id,manage=True)
+        row=find_asset(conn,course_id,asset_id)
+        if row["review_version"]!=body.version or row["status"]!="uploaded":
+            raise HTTPException(409,{"code":"stale_asset_version"})
+        if body.decision=="approve":
+            current_script(conn,course_id,row["script_id"],row["script_version"],course["revision"])
+            revision=course["revision"]
+        else:
+            if not body.reason.strip():
+                raise HTTPException(422,{"code":"reason_required"})
+            conn.execute("UPDATE short_assets SET status='rejected',reason=?,playable=0,review_version=review_version+1,updated_at=? WHERE id=?",
+                         (body.reason.strip(),int(time.time()),asset_id))
+            conn.execute("INSERT OR IGNORE INTO youtube_cleanup(youtube_id) VALUES(?)",(row["youtube_id"],))
+            conn.execute("INSERT INTO notifications(user_id,course_id,title,body,kind,target_id,created_at) VALUES(?,?,?,?,?,?,?)",
+                         (row["owner_id"],course_id,"短影音退回",body.reason.strip(),"short_rejected",asset_id,int(time.time())))
+            record(conn,user,f"short_asset_reject:{asset_id}")
+    if body.decision=="reject":
+        try:
+            state.youtube.private(row["youtube_id"])
+        except ProviderError:
+            with state.db.transaction() as conn:
+                conn.execute("UPDATE short_assets SET error='youtube_privacy_failed' WHERE id=?",(asset_id,))
+        else:
+            with state.db.transaction() as conn:
+                conn.execute("DELETE FROM youtube_cleanup WHERE youtube_id=?",(row["youtube_id"],))
+        with state.db.connect() as conn:
+            return dict(find_asset(conn,course_id,asset_id))
+    try:
+        playable=state.youtube.playable(row["youtube_id"])
+    except ProviderError:
+        raise HTTPException(503,{"code":"youtube_status_failed"}) from None
+    if not playable:
+        raise HTTPException(409,{"code":"youtube_not_playable"})
+    with state.db.transaction() as conn:
+        course=require_course(conn,user,course_id,manage=True)
+        if course["revision"]!=revision:
+            raise HTTPException(409,{"code":"course_changed"})
+        changed=conn.execute("UPDATE short_assets SET status='published',playable=1,published_at=?,checked_at=?,review_version=review_version+1,updated_at=? WHERE id=? AND status='uploaded' AND review_version=?",
+                            (int(time.time()),int(time.time()),int(time.time()),asset_id,body.version)).rowcount
+        if not changed:
+            raise HTTPException(409,{"code":"stale_asset_version"})
+        record(conn,user,f"short_asset_approve:{asset_id}")
+        return dict(find_asset(conn,course_id,asset_id))
+
+
+def decode_cursor(cursor):
+    if not cursor:
+        return 2**62,2**62
+    try:
+        if len(cursor)>100:
+            raise ValueError
+        values=json.loads(base64.urlsafe_b64decode(cursor+"="*((-len(cursor))%4)))
+        if len(values)!=2 or any(type(x) is not int or x<0 or x>=2**62 for x in values):
+            raise ValueError
+        return tuple(values)
+    except (ValueError,TypeError):
+        raise HTTPException(422,{"code":"invalid_cursor"}) from None
+
+
+@router.get("/shorts")
+def wall(request:Request,cursor:str|None=None,limit:int=Query(20,ge=1,le=50),user=Depends(require_role("student"))):
+    enabled()
+    ts,identifier=decode_cursor(cursor)
+    with request.app.state.db.snapshot() as conn:
+        rows=conn.execute("""SELECT a.id,a.title,a.youtube_id,a.published_at,a.course_id,c.name AS course_name
+            FROM short_assets a JOIN courses c ON c.id=a.course_id
+            JOIN enrollments e ON e.course_id=c.id AND e.user_id=? AND e.active=1
+            WHERE c.status='published' AND a.status='published' AND a.playable=1
+            AND a.youtube_id IS NOT NULL AND a.published_at IS NOT NULL
+            AND (a.published_at<? OR (a.published_at=? AND a.id<?))
+            ORDER BY a.published_at DESC,a.id DESC LIMIT ?""",(user["id"],ts,ts,identifier,limit+1)).fetchall()
+    next_cursor=None
+    if len(rows)>limit:
+        last=rows[limit-1]
+        next_cursor=base64.urlsafe_b64encode(json.dumps([last["published_at"],last["id"]]).encode()).decode().rstrip("=")
+    return {"items":[dict(row) for row in rows[:limit]],"next_cursor":next_cursor}
+
+
+def maintain_youtube(db,youtube):
+    """Bounded privacy cleanup and playable-state refresh, invoked by worker."""
+    if not youtube.configured:
+        return
+    with db.transaction() as conn:
+        conn.execute("UPDATE short_assets SET status='upload_unknown',error='youtube_upload_unknown',updated_at=? WHERE status='uploading' AND updated_at<?",
+                     (int(time.time()),int(time.time())-1800))
+        cleanup=conn.execute("SELECT youtube_id FROM youtube_cleanup ORDER BY attempted_at LIMIT 5").fetchall()
+        published=conn.execute("SELECT id,youtube_id FROM short_assets WHERE status='published' AND checked_at<? ORDER BY checked_at LIMIT 5",(int(time.time())-600,)).fetchall()
+    for item in cleanup:
+        identifier=item["youtube_id"]
+        try:
+            youtube.private(identifier)
+        except ProviderError:
+            with db.transaction() as conn:
+                conn.execute("UPDATE youtube_cleanup SET attempted_at=? WHERE youtube_id=?",(int(time.time()),identifier))
+        else:
+            with db.transaction() as conn:
+                conn.execute("DELETE FROM youtube_cleanup WHERE youtube_id=?",(identifier,))
+                conn.execute("UPDATE short_assets SET error=NULL WHERE youtube_id=? AND status='rejected'",(identifier,))
+    for item in published:
+        try:
+            playable=youtube.playable(item["youtube_id"])
+        except ProviderError:
+            playable=False
+        with db.transaction() as conn:
+            conn.execute("UPDATE short_assets SET playable=?,checked_at=? WHERE id=? AND status='published'",
+                         (int(playable),int(time.time()),item["id"]))

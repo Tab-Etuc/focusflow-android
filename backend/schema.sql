@@ -309,3 +309,34 @@ CREATE TABLE IF NOT EXISTS short_reviews (
     actor_id INTEGER NOT NULL REFERENCES users(id),
     created_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS youtube_cleanup (
+    youtube_id TEXT PRIMARY KEY,
+    attempted_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS short_assets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    script_id INTEGER NOT NULL REFERENCES short_scripts(id) ON DELETE CASCADE,
+    script_version INTEGER NOT NULL,
+    owner_id INTEGER NOT NULL REFERENCES users(id),
+    storage_id TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('queued','uploading','uploaded','upload_failed','upload_unknown','published','rejected')),
+    youtube_id TEXT UNIQUE,
+    playable INTEGER NOT NULL DEFAULT 0 CHECK(playable IN (0,1)),
+    review_version INTEGER NOT NULL,
+    reason TEXT,
+    error TEXT,
+    published_at INTEGER,
+    checked_at INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    FOREIGN KEY(script_id,script_version) REFERENCES short_versions(script_id,version)
+);
+CREATE INDEX IF NOT EXISTS short_assets_wall ON short_assets(status,playable,published_at DESC,id DESC);
+CREATE TRIGGER IF NOT EXISTS short_asset_cleanup AFTER DELETE ON short_assets BEGIN
+    INSERT OR IGNORE INTO media_cleanup(storage_id) VALUES(old.storage_id);
+    DELETE FROM uploads WHERE id=old.storage_id;
+    INSERT OR IGNORE INTO youtube_cleanup(youtube_id) SELECT old.youtube_id WHERE old.youtube_id IS NOT NULL;
+END;

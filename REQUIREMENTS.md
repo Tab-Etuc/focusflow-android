@@ -82,3 +82,5 @@ UC-01 FR-01/02/04；UC-02 FR-05/06/07；UC-03 FR-08–11；UC-04 FR-07/12–16�
 - FR-21：37 passed；課程真實問答主題、凍結引用證據、格式與來源驗證、有限重試、版本化修改、核准/放棄、權限與 feature flag。實際模型腳本與 UI 待驗收。
 - FR-20/22：39 passed；成品揭露與同意、分段檔案認領、YouTube resumable upload adapter、版本審核、退回通知與私有化 outbox、不確定上傳禁止重試、學生短影音牆權限/可播狀態與游標。YouTube OAuth 真實上傳與 Android UI 待驗收。
 - FR-08/11 補充：40 passed；教師明確同意後可將本機已處理課程影片以 YouTube unlisted 上傳；保留權限控制原始影片，刪除時私有化佇列；實際 OAuth 待設定。
+- Android 整合：2026-12-03，Android 15 / SDK 35 / JDK 21，真實 Uvicorn、SQLite 與自有 AI；3 項 instrumentation 測試通過（學生登入、問答及引用操作；教師新增課程及指派；管理員使用者列表），資料庫寫入已核對。後續一般影片 YouTube 選用上傳介面與登入失效處理已通過重新建置及 Lint，尚未重新執行完整 UI 測試。
+- Release：Debug / Release 建置與 Lint 通過；R8 APK 約 2.1 MiB，SHA-256 60fdaa2e275547c07d34e41bbc565a7ce4ee1a62ce46217002584fd4d14141b9，v2/v3 簽章驗證、模擬器安裝與啟動成功。完整 UI、真實外部服務、語音轉錄、NFR、50 題及公開 HTTPS 驗收仍保留未勾選。

@@ -207,6 +207,18 @@ CREATE TABLE IF NOT EXISTS watch_progress (
     completed_at INTEGER,
     PRIMARY KEY(user_id,course_id,video_id)
 );
+CREATE TABLE IF NOT EXISTS avatars (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    content BLOB NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS password_resets (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    digest TEXT NOT NULL,
+    expires INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS watch_ranges (
     user_id INTEGER NOT NULL,
     course_id INTEGER NOT NULL,

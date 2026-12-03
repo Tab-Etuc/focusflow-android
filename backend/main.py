@@ -17,6 +17,8 @@ from backend.progress import router as progress_router
 from backend.notifications import router as notifications_router
 from backend.admin import router as admin_router
 from backend.session import router as session_router
+from backend.profile import router as profile_router
+from backend.mail import Mailer
 
 
 def create_app(settings: Settings | None = None):
@@ -24,6 +26,7 @@ def create_app(settings: Settings | None = None):
     async def lifespan(app):
         app.state.settings = settings or Settings.from_env()
         app.state.db = Database(app.state.settings.data_dir)
+        app.state.mailer = Mailer.from_env()
         provider = AI(app.state.settings)
         app.state.ai = provider
         try:
@@ -34,6 +37,7 @@ def create_app(settings: Settings | None = None):
     app = FastAPI(title="FocusFlow", lifespan=lifespan)
     app.include_router(auth_router)
     app.include_router(session_router)
+    app.include_router(profile_router)
     app.include_router(courses_router)
     app.include_router(enrollment_router)
     app.include_router(videos_router)

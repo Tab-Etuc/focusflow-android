@@ -28,6 +28,7 @@ from backend.youtube import YouTube
 from backend.lecture_youtube import router as lecture_youtube_router
 from backend.quiz import router as quiz_router
 from backend.public import router as public_router
+from backend.offline import router as offline_router
 from backend.limits import RequestLimits
 
 
@@ -70,6 +71,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(lecture_youtube_router)
     app.include_router(quiz_router)
     app.include_router(public_router)
+    app.include_router(offline_router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, error):

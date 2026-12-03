@@ -152,7 +152,7 @@ fun YoutubeVideo(api:Api,id:String,seek:Seek=Seek(0,0),vertical:Boolean=false,on
 }
 
 @Composable
-fun Lesson(api:Api,course:Long,initialVideo:Long,start:Long) {
+fun Lesson(api:Api,course:Long,initialVideo:Long,start:Long,session:SessionStore,owner:Long) {
     var videoId by remember { mutableLongStateOf(initialVideo) }
     var seek by remember { mutableStateOf(Seek(start,0)) }
     var playback by remember { mutableStateOf(Playback(start,false)) }
@@ -184,7 +184,10 @@ fun Lesson(api:Api,course:Long,initialVideo:Long,start:Long) {
         if(videoId>0) key(videoId) {
             Remote("video-$videoId",{api.json("/courses/$course/videos/$videoId")}) { video,_ ->
                 if(video.string("source_kind")=="youtube") YoutubeVideo(api,video.string("youtube_id"),seek,onPlayback={playback=it})
-                else NativeVideo(api,course,videoId,seek){playback=it}
+                else {
+                    NativeVideo(api,course,videoId,seek){playback=it}
+                    DownloadMaterial(api,session,owner,course,videoId)
+                }
                 TrackPlayback(api,course,videoId,playback)
             }
             Remote("transcript-$videoId",{api.rows("/courses/$course/videos/$videoId/transcript?limit=250")}) { rows,_ ->

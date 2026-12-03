@@ -66,6 +66,7 @@ fun Course(api:Api,role:String,id:Long,go:(Destination)->Unit) {
                 Tile("AI 短影音腳本","主題、證據與版本審核"){go(Destination("scripts",id))}
                 Tile("短影音成品","上傳、預覽及發布審核"){go(Destination("assets",id))}
                 CourseEditor(api,course,refresh)
+                OfflinePolicyPanel(api,id)
                 Action("清除 FAQ 快取",!op.busy){op.run("已清除"){api.json("/courses/$id/faq","DELETE")}}
                 LinkButton("刪除課程"){confirm=true}
                 if(confirm) Confirm("刪除課程","這會移除課程修課關係與短影音資料。",{confirm=false}) {

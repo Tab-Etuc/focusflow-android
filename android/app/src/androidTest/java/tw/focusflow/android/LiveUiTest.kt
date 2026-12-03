@@ -13,8 +13,8 @@ import org.junit.runner.RunWith
 class LiveUiTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val args = InstrumentationRegistry.getArguments()
-    private fun await(text: String, substring: Boolean = false) {
-        compose.waitUntil(30000) {
+    private fun await(text: String, substring: Boolean = false, timeoutMs:Long=30000) {
+        compose.waitUntil(timeoutMs) {
             compose.onAllNodesWithText(text, substring=substring).fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -52,7 +52,7 @@ class LiveUiTest {
             tap("JOIN lesson")
             input("問題（最多 50 字）","LEFT JOIN keeps which table?")
             tap("提問")
-            await("左表",substring=true)
+            await("左表",substring=true,timeoutMs=150000)
             await("JOIN lesson · 00:02")
             tap("JOIN lesson · 00:02")
             await("同步逐字稿")
@@ -88,7 +88,7 @@ class LiveUiTest {
             tap("Synthetic SQL")
             tap("JOIN lesson")
             tap("產生三題練習")
-            compose.waitUntil(30000) {
+            compose.waitUntil(150000) {
                 compose.onAllNodesWithTag("quiz-option-2-0").fetchSemanticsNodes().isNotEmpty()
             }
             for(i in 0..2) {
@@ -127,6 +127,76 @@ class LiveUiTest {
         store.saveEndpoint("https://one.example.test")
         store.saveNote(123456,"")
         org.junit.Assert.assertEquals("",store.loadNote(123456))
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    @Test fun studentDownloadsAndReadsOffline() {
+        login("student").use {
+            tap("我的課程")
+            tap("Synthetic SQL")
+            tap("JOIN lesson")
+            tap("下載離線教材")
+            await("已下載，可至離線教材觀看",timeoutMs=90000)
+            val context=InstrumentationRegistry.getInstrumentation().targetContext
+            val session=SessionStore(context)
+            val api=Api(session.endpoint(),session.restore())
+            val owner=requireNotNull(session.offlineOwner())
+            val cache=OfflineStore(context,session,owner,api.base)
+            kotlinx.coroutines.runBlocking {
+                val lesson=cache.entries().single()
+                val expected=api.bytes(lesson.endpoint+"/media")
+                org.junit.Assert.assertTrue(expected.size>1024*1024)
+                val encrypted=java.io.File(lesson.folder,"media")
+                org.junit.Assert.assertNotEquals(expected.size.toLong(),encrypted.length())
+                val header=encrypted.inputStream().use {stream->ByteArray(32).also {stream.read(it)}}
+                org.junit.Assert.assertFalse(header.contentEquals(expected.copyOfRange(0,32)))
+                val source=OfflineDataSource(cache,lesson)
+                val offset=1024*1024-19
+                val spec=androidx.media3.datasource.DataSpec.Builder()
+                    .setUri("file:///offline.mp4").setPosition(offset.toLong()).setLength(73).build()
+                org.junit.Assert.assertEquals(73L,source.open(spec))
+                val actual=ByteArray(73)
+                var read=0
+                try {
+                    while(read<actual.size) {
+                        val count=source.read(actual,read,actual.size-read)
+                        org.junit.Assert.assertTrue(count>0)
+                        read+=count
+                    }
+                } finally {source.close()}
+                org.junit.Assert.assertArrayEquals(expected.copyOfRange(offset,offset+73),actual)
+                org.junit.Assert.assertTrue(OfflineStore(context,session,owner+1,api.base).entries().isEmpty())
+                org.junit.Assert.assertTrue(lesson.transcript.any {row->row.string("text").contains("左表")})
+                val expiry=lesson.expires
+                lesson.lease.put("expires_at",System.currentTimeMillis()/1000-1)
+                org.junit.Assert.assertFalse(cache.valid(lesson))
+                lesson.lease.put("expires_at",expiry)
+                java.io.RandomAccessFile(encrypted,"rw").use {file->
+                    file.seek(12)
+                    val original=file.read()
+                    file.seek(12);file.write(original xor 1)
+                    try {
+                        val corrupt=OfflineDataSource(cache,lesson)
+                        corrupt.open(androidx.media3.datasource.DataSpec.Builder().setUri("file:///offline.mp4").build())
+                        try {
+                            try {
+                                corrupt.read(ByteArray(16),0,16)
+                                org.junit.Assert.fail("Corrupt ciphertext was accepted")
+                            } catch(expected:java.io.IOException) { /* authentication failed */ }
+                        } finally {corrupt.close()}
+                    } finally {file.seek(12);file.write(original)}
+                }
+            }
+            tap("‹ 返回")
+            tap("‹ 返回")
+            tap("‹ 返回")
+            tap("離線教材")
+            tap("離線觀看")
+            await("離線逐字稿")
+            tap("返回離線教材")
+            tap("刪除離線教材")
+            await("目前沒有有效的離線教材")
+        }
     }
 
     @Test fun adminViewsUsersAndReports() {

@@ -36,6 +36,11 @@ CREATE TABLE IF NOT EXISTS courses (
     updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS courses_owner ON courses(owner_id,id);
+CREATE TABLE IF NOT EXISTS course_offline_policy (
+    course_id INTEGER PRIMARY KEY REFERENCES courses(id) ON DELETE CASCADE,
+    enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+    version INTEGER NOT NULL CHECK(version>0)
+);
 CREATE TABLE IF NOT EXISTS enrollments (
     course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

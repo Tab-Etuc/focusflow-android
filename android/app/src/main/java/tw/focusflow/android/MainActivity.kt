@@ -1,6 +1,7 @@
 package tw.focusflow.android
 
 import android.os.Bundle
+import java.io.IOException
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -36,6 +37,7 @@ fun FocusFlow(store:SessionStore) {
     var user by remember { mutableStateOf<JSONObject?>(null) }
     var restoring by remember { mutableStateOf(credential!=null) }
     var restoreError by remember { mutableStateOf("") }
+    var offlineNetworkFailure by remember { mutableStateOf(false) }
     var restoreAttempt by remember { mutableIntStateOf(0) }
     val stack=remember { mutableStateListOf(Destination("home")) }
     fun signOut() { store.clear(); credential=null; user=null; stack.clear();stack.add(Destination("home")) }
@@ -49,11 +51,11 @@ fun FocusFlow(store:SessionStore) {
     }
     LaunchedEffect(credential,endpoint,restoreAttempt) {
         if(credential!=null && user==null) {
-            restoring=true;restoreError=""
+            restoring=true;restoreError="";offlineNetworkFailure=false
             try { user=Api(endpoint,credential).json("/auth/me") }
             catch(cancel:CancellationException) { throw cancel }
-            catch(e:ApiException) { if(e.status==401) signOut() else restoreError=e.displayMessage() }
-            catch(e:Exception) { restoreError=e.displayMessage() }
+            catch(e:ApiException) { if(e.status in listOf(401,403)) signOut() else restoreError=e.displayMessage() }
+            catch(e:Exception) { offlineNetworkFailure=e is IOException;restoreError=e.displayMessage() }
             finally { restoring=false }
         }
     }
@@ -62,6 +64,7 @@ fun FocusFlow(store:SessionStore) {
     val page=stack.last()
     val current=user
     var offlineNotes by remember { mutableStateOf(false) }
+    var offlineMaterials by remember { mutableStateOf(false) }
     fun go(destination:Destination) { stack.add(destination) }
     fun back(){ if(stack.size>1) stack.removeAt(stack.lastIndex) }
     BackHandler(stack.size>1) { back() }
@@ -79,14 +82,20 @@ fun FocusFlow(store:SessionStore) {
                 restoring -> Column(Modifier.padding(24.dp)){ LinearProgressIndicator(Modifier.fillMaxWidth());Text("正在驗證登入狀態…") }
                 restoreError.isNotBlank() && credential!=null && current==null -> {
                     val owner=store.offlineOwner()
-                    if(offlineNotes && owner!=null) {
+                    if(offlineMaterials && owner!=null && offlineNetworkFailure) {
+                        BackHandler { offlineMaterials=false }
+                        Column { LinkButton("返回連線畫面"){offlineMaterials=false};OfflineMaterials(store,owner,null) }
+                    } else if(offlineNotes && owner!=null) {
                         BackHandler { offlineNotes=false }
                         Column { LinkButton("返回連線畫面"){offlineNotes=false};Notes(store,owner) }
                     } else Page {
                         Heading("連線中斷",restoreError)
-                        Action("重試"){offlineNotes=false;restoreAttempt++}
-                        if(owner!=null) Action("離線筆記"){offlineNotes=true}
-                        LinkButton("清除本機登入狀態"){signOut();restoreError="";offlineNotes=false}
+                        Action("重試"){offlineNotes=false;offlineMaterials=false;restoreAttempt++}
+                        if(owner!=null) {
+                            Action("離線筆記"){offlineNotes=true}
+                            if(offlineNetworkFailure) Action("離線教材"){offlineMaterials=true}
+                        }
+                        LinkButton("清除本機登入狀態"){signOut();restoreError="";offlineNotes=false;offlineMaterials=false}
                     }
                 }
                 current==null -> AuthScreen(endpoint,{ new ->
@@ -99,8 +108,9 @@ fun FocusFlow(store:SessionStore) {
                         "home" -> Home(api,current,nav)
                         "courses" -> Courses(api,role,nav)
                         "course" -> Course(api,role,page.course,nav)
-                        "lesson" -> Lesson(api,page.course,page.id,page.start)
+                        "lesson" -> Lesson(api,page.course,page.id,page.start,store,current.getLong("id"))
                         "notes" -> Notes(store,current.getLong("id"))
+                        "offline" -> OfflineMaterials(store,current.getLong("id"),api)
                         "roster" -> Roster(api,page.course)
                         "videos" -> ManageVideos(api,page.course)
                         "scripts" -> Scripts(api,page.course)
@@ -202,6 +212,7 @@ fun Home(api:Api,user:JSONObject,go:(Destination)->Unit) {
             Tile("短影音牆","依課程觀看教學短片"){go(Destination("shorts"))}
             Tile("LINE 助教","綁定並切換提問課程"){go(Destination("line"))}
             Tile("離線筆記","在手機保存個人學習筆記"){go(Destination("notes"))}
+            Tile("離線教材","觀看已授權的加密下載影片"){go(Destination("offline"))}
         }
         if(role=="admin") Tile("使用者管理","建立、停用及維護角色"){go(Destination("users"))}
         Tile("通知中心","課程更新與系統公告"){go(Destination("notifications"))}

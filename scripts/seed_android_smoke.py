@@ -19,7 +19,7 @@ def main():
     settings.data_dir.mkdir(parents=True)
     path=settings.data_dir/"lesson.mp4"
     subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-nostdin","-v","error","-f","lavfi","-i",
-                    "color=c=teal:s=320x180:d=20","-c:v","libx264","-pix_fmt","yuv420p","-y",str(path)],check=True,timeout=30)
+                    "testsrc2=size=640x360:rate=24:duration=20","-c:v","libx264","-preset","ultrafast","-crf","18","-pix_fmt","yuv420p","-y",str(path)],check=True,timeout=30)
     with TestClient(create_app(settings)) as client:
         def account(role):
             response=client.post("/auth/register",json={"name":"UI "+role,"email":role+"@example.test","password":phrase})
@@ -34,7 +34,9 @@ def main():
         response.raise_for_status()
         root=f"/courses/{response.json()['id']}"
         client.post(root+"/enrollments",headers=teacher,json={"email":"student@example.test"}).raise_for_status()
+        client.put(root+"/offline-policy",headers=teacher,json={"enabled":True}).raise_for_status()
         data=path.read_bytes()
+        assert 1024*1024 < len(data) < 8*1024*1024, "Offline fixture must exercise multiple encrypted chunks"
         response=client.post(root+"/uploads",headers=teacher,json={"filename":"lesson.mp4","size":len(data)})
         response.raise_for_status()
         upload=response.json()["id"]

@@ -41,10 +41,12 @@ def main():
                 subprocess.run(adb+["reverse",f"tcp:{port}",f"tcp:{port}"],check=True)
                 # Test emulator only; remove a potentially differently signed release APK.
                 subprocess.run(adb+["uninstall","tw.focusflow.android"],capture_output=True)
-                result=subprocess.run(["./gradlew",":app:connectedDebugAndroidTest",
+                selected=os.environ.get("FOCUSFLOW_UI_TEST")
+                selection=[f"-Pandroid.testInstrumentationRunnerArguments.class={selected}"] if selected else []
+                result=subprocess.run(["./gradlew",":app:connectedDebugAndroidTest",*selection,
                                        f"-Pandroid.testInstrumentationRunnerArguments.endpoint=http://127.0.0.1:{port}",
                                        f"-Pandroid.testInstrumentationRunnerArguments.smoke_password={password}",
-                                       "--console=plain"],cwd=root/"android",env=env,timeout=300)
+                                       "--console=plain"],cwd=root/"android",env=env,timeout=480)
                 if result.returncode:
                     log.seek(0)
                     print(log.read()[-8000:])

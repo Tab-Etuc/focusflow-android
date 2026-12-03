@@ -152,6 +152,31 @@ class Api(val base: String, val credential: String? = null) {
         }
     }
 
+    suspend fun download(path:String,size:Long,onChunk:suspend (Int,ByteArray)->Unit) = withContext(Dispatchers.IO) {
+        require(path.startsWith("/") && !path.startsWith("//") && size in 1..524288000L)
+        val connection=URI(base+path).toURL().openConnection() as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects=false
+            connection.connectTimeout=15000
+            connection.readTimeout=30000
+            credential?.let {connection.setRequestProperty("Authorization","Bearer $it")}
+            checkStatus(connection)
+            connection.inputStream.buffered().use {input ->
+                var left=size
+                var index=0
+                while(left>0) {
+                    ensureActive()
+                    val wanted=minOf(left,1024L*1024).toInt()
+                    val bytes=input.readAtMost(wanted)
+                    if(bytes.size!=wanted) throw IOException("Incomplete download")
+                    onChunk(index++,bytes)
+                    left-=bytes.size
+                }
+                if(input.read()!=-1) throw IOException("Download size mismatch")
+            }
+        } finally {connection.disconnect()}
+    }
+
     suspend fun multipart(path: String, method: String, fields: Map<String,String>, files: List<UploadPart>): JSONObject =
         withContext(Dispatchers.IO) {
             val boundary = "FocusFlow" + UUID.randomUUID().toString().replace("-","")

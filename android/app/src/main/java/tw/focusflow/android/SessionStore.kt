@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
 import javax.crypto.Cipher
@@ -12,6 +13,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class SessionStore(context: Context) {
+    internal val offlineRoot=File(context.noBackupFilesDir,"offline-materials")
     private val prefs = context.getSharedPreferences("focusflow",Context.MODE_PRIVATE)
     private val alias = "focusflow_session_v1"
     private fun key(): SecretKey {
@@ -29,6 +31,7 @@ class SessionStore(context: Context) {
         prefs.edit().putString("endpoint",endpoint).apply()
     }
     fun save(credential: String) {
+        offlineRoot.deleteRecursively()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE,key())
         cipher.updateAAD(endpoint().toByteArray())
@@ -71,5 +74,26 @@ class SessionStore(context: Context) {
         cipher.updateAAD(name.toByteArray())
         cipher.doFinal(data.copyOfRange(12,data.size)).toString(Charsets.UTF_8)
     }.getOrDefault("")
-    fun clear() { prefs.edit().remove("session").remove("owner").remove("expiry").apply() }
+    internal fun identityValid(owner:Long,base:String):Boolean =
+        endpoint()==base && prefs.getLong("owner",0L)==owner && owner>0 &&
+            prefs.getLong("expiry",0L)>System.currentTimeMillis()/1000 && prefs.contains("session")
+
+    private val cachedKey by lazy { key() }
+    internal fun seal(purpose:String,plain:ByteArray):ByteArray {
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE,cachedKey)
+        cipher.updateAAD(purpose.toByteArray(Charsets.UTF_8))
+        return cipher.iv+cipher.doFinal(plain)
+    }
+    internal fun unseal(purpose:String,encrypted:ByteArray):ByteArray {
+        require(encrypted.size>=28)
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE,cachedKey,GCMParameterSpec(128,encrypted.copyOfRange(0,12)))
+        cipher.updateAAD(purpose.toByteArray(Charsets.UTF_8))
+        return cipher.doFinal(encrypted,12,encrypted.size-12)
+    }
+    fun clear() {
+        prefs.edit().remove("session").remove("owner").remove("expiry").apply()
+        offlineRoot.deleteRecursively()
+    }
 }

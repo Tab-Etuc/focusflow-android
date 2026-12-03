@@ -129,3 +129,19 @@ def test_qa_course_revision_invalidates_cache(client):
     result=ask(client,student,course,second).json()
     assert result["status"]=="refused"
     assert result["citations"]==[]
+
+
+
+def test_retry_refuses_parallel_message_in_same_conversation(client):
+    ai,teacher,student,course=prepare(client)
+    conv=conversation(client,student,course)
+    ai.mode="invalid"
+    failed=ask(client,student,course,conv).json()
+    assert failed["status"]=="failed"
+    from backend.qa import _begin, Question
+    state=client.app.state
+    with state.db.connect() as conn:
+        actor=dict(conn.execute("SELECT id,name,email,role FROM users WHERE role='student'").fetchone())
+    _begin(state.db,state.settings,actor,course,conv,Question(question="另一題",request_id="parallel-question"))
+    response=client.post(f"/courses/{course}/conversations/{conv}/messages/{failed['id']}/retry",headers=headers(student))
+    assert response.status_code==409 and response.json()["detail"]["code"]=="conversation_busy"

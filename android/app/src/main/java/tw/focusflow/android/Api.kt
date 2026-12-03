@@ -34,7 +34,12 @@ private val errors = mapOf(
     "youtube_not_playable" to "影片尚未處理完成，請稍後重新審核",
     "course_changed" to "課程內容已異動，請重新整理",
     "duplicate_video" to "課程內已有相同影片",
-    "provider_timeout" to "AI 服務逾時",
+    "provider_timeout" to "AI 服務逾時，請稍後重試",
+    "provider_unavailable" to "AI 服務暫時無法連線",
+    "provider_http_error" to "AI 服務回應異常，請稍後重試",
+    "provider_rate_limited" to "AI 服務忙碌，請稍後重試",
+    "quiz_generation_failed" to "測驗生成內容未通過檢查，請重新產生",
+    "conversation_busy" to "此對話仍有回答處理中",
     "email_exists" to "此 Email 已註冊",
     "no_script_evidence" to "目前沒有足夠教材證據"
 )

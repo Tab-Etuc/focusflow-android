@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from backend.ai import ProviderError
 from backend.courses import require_course
 from backend.retrieval import citation_map
+from backend.qa import student_actor
 from backend.session import require_role
 from backend.videos import require_video
 
@@ -55,8 +56,12 @@ def generate(ai, evidence):
                    len({o.strip().casefold() for o in q.options}) == 4 and
                    set(q.cited_ids) <= allowed for q in content.questions):
                 return content.model_dump()
-        except (ValidationError, ProviderError):
-            pass
+        except ValidationError:
+            continue
+        except ProviderError as error:
+            if error.code == "invalid_llm_response":
+                continue
+            raise HTTPException(503, {"code":error.code}) from None
     raise HTTPException(503, {"code":"quiz_generation_failed"})
 
 
@@ -66,6 +71,7 @@ def create_quiz(course_id:int, video_id:int, request:Request, user=Depends(requi
     now = int(time.time())
     day = datetime.now(ZoneInfo("Asia/Taipei")).date().isoformat()
     with state.db.transaction() as conn:
+        user = student_actor(conn,user["id"])
         course = require_course(conn,user,course_id)
         require_video(conn,user,course_id,video_id)
         revision = course["revision"]
@@ -101,6 +107,7 @@ def create_quiz(course_id:int, video_id:int, request:Request, user=Depends(requi
     try:
         content = generate(state.ai,evidence)
         with state.db.transaction() as conn:
+            user = student_actor(conn,user["id"])
             course = require_course(conn,user,course_id)
             require_video(conn,user,course_id,video_id)
             if course["revision"]!=revision:
@@ -120,6 +127,7 @@ def create_quiz(course_id:int, video_id:int, request:Request, user=Depends(requi
 @router.post("/quiz/{identifier}/grade")
 def grade_quiz(course_id:int, video_id:int, identifier:int, body:Submission, request:Request, user=Depends(require_role("student"))):
     with request.app.state.db.transaction() as conn:
+        user=student_actor(conn,user["id"])
         course=require_course(conn,user,course_id)
         require_video(conn,user,course_id,video_id)
         row=conn.execute("SELECT * FROM quizzes WHERE id=? AND course_id=? AND video_id=? AND revision=? AND status='ready'",

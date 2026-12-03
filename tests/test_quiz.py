@@ -42,3 +42,26 @@ def test_quiz_invalid_citations(client):
     assert client.post(root+f"/videos/{video}/quiz",headers=headers(student)).status_code==503
     with client.app.state.db.connect() as conn:
         assert conn.execute("SELECT status FROM quizzes").fetchone()[0]=="failed"
+
+
+
+def test_quiz_provider_timeout_does_not_retry_and_can_recover(client):
+    from backend.ai import ProviderError
+    ai,teacher,student,course=prepare(client)
+    root=f"/courses/{course}"
+    video=client.get(root+"/videos",headers=headers(student)).json()["items"][0]["id"]
+    calls=[]
+    def failing(*args):
+        calls.append(1)
+        raise ProviderError("provider_timeout")
+    ai.structured=failing
+    path=root+f"/videos/{video}/quiz"
+    response=client.post(path,headers=headers(student))
+    assert response.status_code==503 and response.json()["detail"]["code"]=="provider_timeout"
+    assert len(calls)==1
+    def good(system,payload,schema_name,schema):
+        return {"questions":[{"question":f"Question {i}","options":["Left","Right","Both","Neither"],
+                             "correct_index":0,"explanation":"LEFT JOIN keeps the left table.",
+                             "cited_ids":[payload["evidence"][0]["id"]]} for i in range(3)]}
+    ai.structured=good
+    assert client.post(path,headers=headers(student)).status_code==200

@@ -351,6 +351,7 @@ def retry_message(course_id: int,conversation_id: int,identifier: int,request: R
     state=request.app.state
     now=int(time.time())
     with state.db.transaction() as conn:
+        user=student_actor(conn,user["id"])
         course,_=conversation(conn,user,course_id,conversation_id)
         row=conn.execute("SELECT * FROM messages WHERE id=? AND conversation_id=?",(identifier,conversation_id)).fetchone()
         if not row:
@@ -358,6 +359,9 @@ def retry_message(course_id: int,conversation_id: int,identifier: int,request: R
         stale_pending=row["status"]=="pending" and now-row["updated_at"]>300
         if (row["status"]!="failed" and not stale_pending) or row["attempt"]>=3:
             raise HTTPException(409,{"code":"message_not_retryable"})
+        if conn.execute("SELECT 1 FROM messages WHERE conversation_id=? AND id<>? AND status='pending' AND updated_at>=? LIMIT 1",
+                        (conversation_id,identifier,now-300)).fetchone():
+            raise HTTPException(409,{"code":"conversation_busy"})
         conn.execute("UPDATE messages SET status='pending',attempt=attempt+1,revision=?,error=NULL,updated_at=? WHERE id=?",
                      (course["revision"],now,identifier))
     return run_message(state.db,state.ai,user,course_id,conversation_id,identifier)

@@ -81,3 +81,4 @@ UC-01 FR-01/02/04；UC-02 FR-05/06/07；UC-03 FR-08–11；UC-04 FR-07/12–16�
 - FR-17：35 passed；LINE HMAC 驗簽、一次性綁定/解除、課程切換、共用 RAG 及額度、Webhook 重送與撤銷後防重播。真實 LINE 憑證與 App UI 待驗收。
 - FR-21：37 passed；課程真實問答主題、凍結引用證據、格式與來源驗證、有限重試、版本化修改、核准/放棄、權限與 feature flag。實際模型腳本與 UI 待驗收。
 - FR-20/22：39 passed；成品揭露與同意、分段檔案認領、YouTube resumable upload adapter、版本審核、退回通知與私有化 outbox、不確定上傳禁止重試、學生短影音牆權限/可播狀態與游標。YouTube OAuth 真實上傳與 Android UI 待驗收。
+- FR-08/11 補充：40 passed；教師明確同意後可將本機已處理課程影片以 YouTube unlisted 上傳；保留權限控制原始影片，刪除時私有化佇列；實際 OAuth 待設定。

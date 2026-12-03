@@ -200,6 +200,7 @@ def maintain_youtube(db,youtube):
     if not youtube.configured:
         return
     with db.transaction() as conn:
+        conn.execute("UPDATE lecture_youtube SET status='upload_unknown',error='youtube_upload_unknown',updated_at=? WHERE status='uploading' AND updated_at<?",(int(time.time()),int(time.time())-1800))
         conn.execute("UPDATE short_assets SET status='upload_unknown',error='youtube_upload_unknown',updated_at=? WHERE status='uploading' AND updated_at<?",
                      (int(time.time()),int(time.time())-1800))
         cleanup=conn.execute("SELECT youtube_id FROM youtube_cleanup ORDER BY attempted_at LIMIT 5").fetchall()

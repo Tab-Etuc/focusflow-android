@@ -340,3 +340,15 @@ CREATE TRIGGER IF NOT EXISTS short_asset_cleanup AFTER DELETE ON short_assets BE
     DELETE FROM uploads WHERE id=old.storage_id;
     INSERT OR IGNORE INTO youtube_cleanup(youtube_id) SELECT old.youtube_id WHERE old.youtube_id IS NOT NULL;
 END;
+
+CREATE TABLE IF NOT EXISTS lecture_youtube (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK(status IN ('uploading','uploaded','upload_failed','upload_unknown')),
+    youtube_id TEXT UNIQUE,
+    error TEXT,
+    updated_at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS lecture_youtube_cleanup AFTER DELETE ON lecture_youtube
+WHEN old.youtube_id IS NOT NULL BEGIN
+    INSERT OR IGNORE INTO youtube_cleanup(youtube_id) VALUES(old.youtube_id);
+END;

@@ -24,6 +24,7 @@ from backend.line import LineClient,router as line_router
 from backend.short_scripts import router as short_scripts_router
 from backend.short_assets import router as short_assets_router
 from backend.youtube import YouTube
+from backend.lecture_youtube import router as lecture_youtube_router
 
 
 def create_app(settings: Settings | None = None):
@@ -58,6 +59,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(line_router)
     app.include_router(short_scripts_router)
     app.include_router(short_assets_router)
+    app.include_router(lecture_youtube_router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, error):

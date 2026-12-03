@@ -18,6 +18,7 @@ from backend.notifications import router as notifications_router
 from backend.admin import router as admin_router
 from backend.session import router as session_router
 from backend.profile import router as profile_router
+from backend.reports import router as reports_router
 from backend.mail import Mailer
 
 
@@ -46,6 +47,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(progress_router)
     app.include_router(notifications_router)
     app.include_router(admin_router)
+    app.include_router(reports_router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, error):

@@ -212,6 +212,25 @@ CREATE TABLE IF NOT EXISTS avatars (
     content BLOB NOT NULL,
     updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    category TEXT NOT NULL,
+    severity TEXT NOT NULL CHECK(severity IN ('low','medium','high','critical')),
+    description TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','processing','resolved','closed')),
+    note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reports_user ON reports(user_id,id);
+CREATE INDEX IF NOT EXISTS reports_status ON reports(status,id);
+CREATE TABLE IF NOT EXISTS report_images (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    report_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+    content BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS report_images_report ON report_images(report_id,id);
 CREATE TABLE IF NOT EXISTS password_resets (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     digest TEXT NOT NULL,

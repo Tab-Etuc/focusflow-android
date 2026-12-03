@@ -45,3 +45,8 @@ CREATE TABLE IF NOT EXISTS enrollments (
     PRIMARY KEY(course_id,user_id)
 );
 CREATE INDEX IF NOT EXISTS enrollment_student ON enrollments(user_id,active,course_id);
+CREATE TABLE IF NOT EXISTS account_invites (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    digest TEXT NOT NULL UNIQUE,
+    expires INTEGER NOT NULL
+);

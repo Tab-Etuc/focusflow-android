@@ -1,0 +1,289 @@
+import json
+import logging
+import time
+import uuid
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import numpy as np
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field, field_validator
+
+from backend.ai import ProviderError
+from backend.courses import MANAGERS, record, require_course
+from backend.retrieval import ANSWER_SCHEMA, REFUSAL, SYSTEM, citation_map, has_evidence, normalize, retrieve, search_query, signature, validate_answer
+from backend.session import require_role
+
+router=APIRouter(prefix="/courses/{course_id}",tags=["course Q&A"])
+TAIPEI=ZoneInfo("Asia/Taipei")
+logger=logging.getLogger(__name__)
+
+
+class Question(BaseModel):
+    question: str=Field(min_length=1,max_length=50)
+    request_id: str=Field(default_factory=lambda:uuid.uuid4().hex,min_length=8,max_length=128)
+
+    @field_validator("question")
+    @classmethod
+    def nonblank(cls,value):
+        if not value.strip() or "\ufffd" in value:
+            raise ValueError("Invalid question")
+        return value.strip()
+
+
+def student_actor(conn,user_id):
+    row=conn.execute("SELECT id,name,email,role FROM users WHERE id=? AND active=1 AND role='student'",(user_id,)).fetchone()
+    if not row:
+        raise HTTPException(403,{"code":"student_access_required"})
+    return dict(row)
+
+
+def conversation(conn,actor,course_id,conversation_id):
+    course=require_course(conn,actor,course_id)
+    row=conn.execute("SELECT * FROM conversations WHERE id=? AND course_id=? AND user_id=?",
+                     (conversation_id,course_id,actor["id"])).fetchone()
+    if not row:
+        raise HTTPException(404,{"code":"conversation_not_found"})
+    return course,row
+
+
+def create_conversation(db,actor,course_id):
+    with db.transaction() as conn:
+        actor=student_actor(conn,actor["id"])
+        require_course(conn,actor,course_id)
+        identifier=conn.execute("INSERT INTO conversations(course_id,user_id,created_at) VALUES(?,?,?)",
+                                (course_id,actor["id"],int(time.time()))).lastrowid
+    return identifier
+
+
+def _reserve_quota(conn,settings,user_id,message_id):
+    now=datetime.now(TAIPEI)
+    day=now.strftime("%Y-%m-%d")
+    month=day[:7]
+    daily=conn.execute("SELECT count(*) FROM question_usage WHERE user_id=? AND day=?",(user_id,day)).fetchone()[0]
+    monthly=conn.execute("SELECT count(*) FROM question_usage WHERE user_id=? AND month=?",(user_id,month)).fetchone()[0]
+    total=conn.execute("SELECT count(*) FROM question_usage WHERE month=?",(month,)).fetchone()[0]
+    if daily>=settings.daily_questions or monthly>=settings.monthly_user_questions or total>=settings.monthly_total_questions:
+        raise HTTPException(429,{"code":"question_quota_exceeded"})
+    conn.execute("INSERT INTO question_usage(message_id,user_id,day,month) VALUES(?,?,?,?)",(message_id,user_id,day,month))
+
+
+def _begin(db,settings,actor,course_id,conversation_id,body):
+    now=int(time.time())
+    with db.transaction() as conn:
+        actor=student_actor(conn,actor["id"])
+        course,_=conversation(conn,actor,course_id,conversation_id)
+        previous=conn.execute("SELECT id,question FROM messages WHERE conversation_id=? AND request_id=?",
+                              (conversation_id,body.request_id)).fetchone()
+        if previous:
+            if previous["question"]!=body.question:
+                raise HTTPException(409,{"code":"request_id_conflict"})
+            return previous["id"],False
+        conn.execute("UPDATE messages SET status='failed',error='request_expired',updated_at=? WHERE conversation_id=? AND status='pending' AND updated_at<?",
+                     (now,conversation_id,now-300))
+        if conn.execute("SELECT 1 FROM messages WHERE conversation_id=? AND status='pending' LIMIT 1",(conversation_id,)).fetchone():
+            raise HTTPException(409,{"code":"conversation_busy"})
+        identifier=conn.execute(
+            "INSERT INTO messages(conversation_id,request_id,question,status,revision,created_at,updated_at) VALUES(?,?,?,'pending',?,?,?)",
+            (conversation_id,body.request_id,body.question,course["revision"],now,now),
+        ).lastrowid
+        _reserve_quota(conn,settings,actor["id"],identifier)
+    return identifier,True
+
+
+def _history(conn,message):
+    rows=conn.execute(
+        "SELECT question,answer,status FROM messages WHERE conversation_id=? AND id<? AND revision=? "
+        "AND status IN ('answered','partial','refused') ORDER BY id DESC LIMIT 4",
+        (message["conversation_id"],message["id"],message["revision"]),
+    ).fetchall()
+    return [{"question":row["question"],"answer":row["answer"][:1200],"status":row["status"]} for row in reversed(rows)]
+
+
+def _cache_rows(conn,ai,course_id,revision):
+    return conn.execute(
+        "SELECT * FROM faq_cache WHERE course_id=? AND revision=? AND embedding_model=? AND llm_model=? ORDER BY created_at DESC LIMIT 500",
+        (course_id,revision,ai.settings.embedding_model,ai.settings.llm_model),
+    ).fetchall()
+
+
+def _cache_hit(rows,question,vector=None):
+    for row in rows:
+        if row["question"]==question:
+            return row
+    if vector is None:
+        return None
+    wanted=signature(question)
+    best=None
+    score=.95
+    for row in rows:
+        if row["dimension"]!=len(vector) or signature(row["question"])!=wanted or len(row["vector"])!=len(vector)*4:
+            continue
+        similarity=float(np.frombuffer(row["vector"],dtype="<f4")@vector)
+        if similarity>=score:
+            best,score=row,similarity
+    return best
+
+
+def _public(message,revision,evidence):
+    if message["revision"]!=revision:
+        return {"id":message["id"],"question":message["question"],"status":"stale","answer":None,"citations":[],"error":"course_content_changed","attempt":message["attempt"]}
+    identifiers=json.loads(message["citation_ids"])
+    return {"id":message["id"],"question":message["question"],"status":message["status"],"answer":message["answer"],
+            "citations":[evidence[i] for i in identifiers if i in evidence],"error":message["error"],"attempt":message["attempt"]}
+
+
+def message_result(db,actor,course_id,conversation_id,identifier):
+    with db.snapshot() as conn:
+        actor=student_actor(conn,actor["id"])
+        course,_=conversation(conn,actor,course_id,conversation_id)
+        row=conn.execute("SELECT * FROM messages WHERE id=? AND conversation_id=?",(identifier,conversation_id)).fetchone()
+        if not row:
+            raise HTTPException(404,{"code":"message_not_found"})
+        evidence=citation_map(conn,course_id,json.loads(row["citation_ids"])) if row["revision"]==course["revision"] else {}
+        return _public(row,course["revision"],evidence)
+
+
+def _finalize(db,actor,course_id,message,ai,status,answer,ids,error,cache):
+    denied=False
+    now=int(time.time())
+    with db.transaction() as conn:
+        current=conn.execute("SELECT * FROM messages WHERE id=?",(message["id"],)).fetchone()
+        if not current or current["attempt"]!=message["attempt"] or current["status"]!="pending":
+            return
+        try:
+            actor=student_actor(conn,actor["id"])
+            course,_=conversation(conn,actor,course_id,message["conversation_id"])
+        except HTTPException:
+            denied=True
+            status,answer,ids,error="failed",None,[],"course_access_changed"
+        else:
+            if course["revision"]!=message["revision"]:
+                status,answer,ids,error="failed",None,[],"course_content_changed"
+            elif ids and len(citation_map(conn,course_id,ids))!=len(ids):
+                status,answer,ids,error="failed",None,[],"citation_source_changed"
+        conn.execute("UPDATE messages SET status=?,answer=?,citation_ids=?,error=?,updated_at=? WHERE id=?",
+                     (status,answer,json.dumps(ids),error,now,message["id"]))
+        if not denied and status=="answered" and cache is not None:
+            question,vector=cache
+            conn.execute(
+                "INSERT INTO faq_cache(course_id,revision,question,vector,dimension,embedding_model,llm_model,answer,citation_ids,created_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+                (course_id,message["revision"],question,vector.astype("<f4").tobytes(),len(vector),
+                 ai.settings.embedding_model,ai.settings.llm_model,answer,json.dumps(ids),now),
+            )
+            conn.execute("DELETE FROM faq_cache WHERE course_id=? AND rowid NOT IN (SELECT rowid FROM faq_cache WHERE course_id=? ORDER BY created_at DESC LIMIT 500)",
+                         (course_id,course_id))
+    if denied:
+        raise HTTPException(404,{"code":"course_not_found"})
+
+
+def run_message(db,ai,actor,course_id,conversation_id,identifier):
+    with db.snapshot() as conn:
+        actor=student_actor(conn,actor["id"])
+        course,_=conversation(conn,actor,course_id,conversation_id)
+        message=conn.execute("SELECT * FROM messages WHERE id=? AND conversation_id=?",(identifier,conversation_id)).fetchone()
+        if not message:
+            raise HTTPException(404,{"code":"message_not_found"})
+        message=dict(message)
+        if message["status"]!="pending":
+            return message_result(db,actor,course_id,conversation_id,identifier)
+        history=_history(conn,message)
+        rows=_cache_rows(conn,ai,course_id,message["revision"]) if not history else []
+        available=has_evidence(conn,course_id)
+    status,answer,ids,error,cache="refused",REFUSAL,[],None,None
+    try:
+        if available:
+            question=normalize(message["question"])
+            hit=_cache_hit(rows,question)
+            if hit:
+                status,answer,ids="answered",hit["answer"],json.loads(hit["citation_ids"])
+            else:
+                query=search_query(message["question"],history)
+                vector=ai.embed([query])[0]
+                hit=_cache_hit(rows,question,vector)
+                if hit:
+                    status,answer,ids="answered",hit["answer"],json.loads(hit["citation_ids"])
+                else:
+                    with db.snapshot() as conn:
+                        actor=student_actor(conn,actor["id"])
+                        current,_=conversation(conn,actor,course_id,conversation_id)
+                        if current["revision"]!=message["revision"]:
+                            raise ProviderError("course_content_changed")
+                        evidence=retrieve(conn,course_id,query,vector,ai.settings.embedding_model)
+                    if evidence:
+                        output=ai.structured(SYSTEM,{"question":message["question"],"history":history,"evidence":evidence},"course_answer",ANSWER_SCHEMA)
+                        status,answer,ids=validate_answer(output,evidence)
+                        if status=="answered" and not history:
+                            cache=(question,vector)
+    except ProviderError as exc:
+        status,answer,ids,error,cache="failed",None,[],exc.code,None
+    except HTTPException:
+        status,answer,ids,error,cache="failed",None,[],"course_access_changed",None
+    except Exception as exc:
+        logger.error("RAG processing failed: %s",type(exc).__name__)
+        status,answer,ids,error,cache="failed",None,[],"internal_error",None
+    _finalize(db,actor,course_id,message,ai,status,answer,ids,error,cache)
+    return message_result(db,actor,course_id,conversation_id,identifier)
+
+
+def ask_question(db,settings,ai,actor,course_id,conversation_id,body):
+    identifier,created=_begin(db,settings,actor,course_id,conversation_id,body)
+    return run_message(db,ai,actor,course_id,conversation_id,identifier) if created else message_result(db,actor,course_id,conversation_id,identifier)
+
+
+@router.post("/conversations",status_code=201)
+def new_conversation(course_id: int,request: Request,user=Depends(require_role("student"))):
+    return {"id":create_conversation(request.app.state.db,user,course_id)}
+
+
+@router.get("/conversations")
+def list_conversations(course_id: int,request: Request,user=Depends(require_role("student")),after: int=Query(0,ge=0),limit: int=Query(30,ge=1,le=100)):
+    with request.app.state.db.connect() as conn:
+        require_course(conn,user,course_id)
+        rows=conn.execute("SELECT id,created_at FROM conversations WHERE course_id=? AND user_id=? AND id>? ORDER BY id LIMIT ?",
+                          (course_id,user["id"],after,limit+1)).fetchall()
+    return {"items":[dict(row) for row in rows[:limit]],"next_cursor":rows[limit-1]["id"] if len(rows)>limit else None}
+
+
+@router.get("/conversations/{conversation_id}/messages")
+def list_messages(course_id: int,conversation_id: int,request: Request,user=Depends(require_role("student")),after: int=Query(0,ge=0),limit: int=Query(30,ge=1,le=50)):
+    with request.app.state.db.snapshot() as conn:
+        course,_=conversation(conn,user,course_id,conversation_id)
+        rows=conn.execute("SELECT * FROM messages WHERE conversation_id=? AND id>? ORDER BY id LIMIT ?",
+                          (conversation_id,after,limit+1)).fetchall()
+        identifiers=[identifier for row in rows[:limit] if row["revision"]==course["revision"] for identifier in json.loads(row["citation_ids"])]
+        evidence=citation_map(conn,course_id,identifiers)
+    return {"items":[_public(row,course["revision"],evidence) for row in rows[:limit]],"next_cursor":rows[limit-1]["id"] if len(rows)>limit else None}
+
+
+@router.post("/conversations/{conversation_id}/messages")
+def ask(course_id: int,conversation_id: int,body: Question,request: Request,user=Depends(require_role("student"))):
+    state=request.app.state
+    return ask_question(state.db,state.settings,state.ai,user,course_id,conversation_id,body)
+
+
+@router.post("/conversations/{conversation_id}/messages/{identifier}/retry")
+def retry_message(course_id: int,conversation_id: int,identifier: int,request: Request,user=Depends(require_role("student"))):
+    state=request.app.state
+    now=int(time.time())
+    with state.db.transaction() as conn:
+        course,_=conversation(conn,user,course_id,conversation_id)
+        row=conn.execute("SELECT * FROM messages WHERE id=? AND conversation_id=?",(identifier,conversation_id)).fetchone()
+        if not row:
+            raise HTTPException(404,{"code":"message_not_found"})
+        stale_pending=row["status"]=="pending" and now-row["updated_at"]>300
+        if (row["status"]!="failed" and not stale_pending) or row["attempt"]>=3:
+            raise HTTPException(409,{"code":"message_not_retryable"})
+        conn.execute("UPDATE messages SET status='pending',attempt=attempt+1,revision=?,error=NULL,updated_at=? WHERE id=?",
+                     (course["revision"],now,identifier))
+    return run_message(state.db,state.ai,user,course_id,conversation_id,identifier)
+
+
+@router.delete("/faq")
+def clear_faq(course_id: int,request: Request,user=Depends(require_role(*MANAGERS))):
+    with request.app.state.db.transaction() as conn:
+        require_course(conn,user,course_id,manage=True)
+        count=conn.execute("DELETE FROM faq_cache WHERE course_id=?",(course_id,)).rowcount
+        record(conn,user,f"faq_cleared:{course_id}")
+    return {"deleted":count}

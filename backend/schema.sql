@@ -148,3 +148,52 @@ CREATE TRIGGER IF NOT EXISTS cleanup_deleted_video AFTER DELETE ON videos WHEN o
     INSERT OR IGNORE INTO media_cleanup(storage_id) VALUES(old.storage_id);
 END;
 
+CREATE TABLE IF NOT EXISTS conversations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS conversations_user ON conversations(user_id,course_id,id);
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    question TEXT NOT NULL,
+    answer TEXT,
+    status TEXT NOT NULL CHECK(status IN ('pending','answered','partial','refused','failed')),
+    citation_ids TEXT NOT NULL DEFAULT '[]',
+    error TEXT,
+    revision INTEGER NOT NULL,
+    attempt INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE(conversation_id,request_id)
+);
+CREATE INDEX IF NOT EXISTS messages_conversation ON messages(conversation_id,id);
+CREATE TABLE IF NOT EXISTS question_usage (
+    message_id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    month TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS usage_user_day ON question_usage(user_id,day);
+CREATE INDEX IF NOT EXISTS usage_user_month ON question_usage(user_id,month);
+CREATE INDEX IF NOT EXISTS usage_month ON question_usage(month);
+CREATE TABLE IF NOT EXISTS faq_cache (
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    question TEXT NOT NULL,
+    vector BLOB NOT NULL,
+    dimension INTEGER NOT NULL,
+    embedding_model TEXT NOT NULL,
+    llm_model TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    citation_ids TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY(course_id,revision,question,embedding_model,llm_model)
+);
+CREATE TRIGGER IF NOT EXISTS course_invalidate_faq AFTER UPDATE OF revision ON courses WHEN old.revision!=new.revision BEGIN
+    DELETE FROM faq_cache WHERE course_id=new.id;
+END;
+

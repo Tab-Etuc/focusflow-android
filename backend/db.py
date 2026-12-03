@@ -23,6 +23,15 @@ class Database:
             conn.close()
 
     @contextmanager
+    def snapshot(self):
+        with self.connect() as conn:
+            conn.execute("BEGIN")
+            try:
+                yield conn
+            finally:
+                conn.rollback()
+
+    @contextmanager
     def transaction(self):
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")

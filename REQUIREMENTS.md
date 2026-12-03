@@ -72,3 +72,4 @@ UC-01 FR-01/02/04；UC-02 FR-05/06/07；UC-03 FR-08–11；UC-04 FR-07/12–16�
 - FR-06/07 修課名單與課程授權：17 passed；指派、重複指派、撤銷保留歷史、重新指派、已發布與草稿隔離、CSV 單項跳過及一次性邀請啟用。採 24 小時有效且可重發的一次性隨機啟用碼取代學號初始密碼；教師須安全轉交。LINE scope 清除與 Android UI 待驗收。
 - FR-08/09 影片來源與批次基礎：19 passed；8 MiB 分段、500 MiB 上限、offset 防錯、格式初檢、SHA-256、防重、YouTube URL 白名單、部分失敗、批次查詢及學生/教師權限隔離；審查後增加磁碟預留與 507 容量錯誤。YouTube 外部下載/上傳及 Android UI 待驗收。
 - FR-10/11：23 passed；真實 FFmpeg 產生 MP4、PyAV 解碼、VTT/SRT 索引、時間戳/FTS5、Worker lease、attempt 防舊回報、重試、掛載、解除與刪除、課程 revision 失效、完成通知與媒體 Range 206；刪除清理佇列與逾期上傳回收已實作。Whisper 真實語音轉錄與 YouTube 外部服務待驗收。
+- FR-13–16：26 passed；課程對話、多輪、每日/每月原子額度、request ID 冪等、引用白名單、失敗重試、SQLite FTS5 中文 Bigram BM25 + 4096 維 cosine + RRF、FAQ 精確/語意、課程 revision 清除、跨課程隔離。真實合成影片 + cmu_aitcm API smoke：索引 344 ms、問答 1756 ms、FAQ 3 ms、LEFT JOIN 正確與 0 ms 來源、課外題拒答、媒體 Range 206；此為單一合成案例，50 題評測及 Android UI 待驗收。

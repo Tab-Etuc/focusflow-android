@@ -11,6 +11,8 @@ from backend.courses import router as courses_router
 from backend.enrollment import router as enrollment_router
 from backend.videos import router as videos_router
 from backend.video_manage import router as video_manage_router
+from backend.ai import AI
+from backend.qa import router as qa_router
 from backend.session import router as session_router
 
 
@@ -19,7 +21,12 @@ def create_app(settings: Settings | None = None):
     async def lifespan(app):
         app.state.settings = settings or Settings.from_env()
         app.state.db = Database(app.state.settings.data_dir)
-        yield
+        provider = AI(app.state.settings)
+        app.state.ai = provider
+        try:
+            yield
+        finally:
+            provider.close()
 
     app = FastAPI(title="FocusFlow", lifespan=lifespan)
     app.include_router(auth_router)
@@ -28,6 +35,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(enrollment_router)
     app.include_router(videos_router)
     app.include_router(video_manage_router)
+    app.include_router(qa_router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, error):
@@ -38,7 +46,7 @@ def create_app(settings: Settings | None = None):
 
     @app.get("/health")
     def health():
-        return {"status": "ok"}
+        return {"status": "ok", "ai_configured": app.state.ai.configured}
 
     return app
 

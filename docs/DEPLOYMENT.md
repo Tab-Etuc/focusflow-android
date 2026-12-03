@@ -39,4 +39,4 @@ tailscale funnel status
 - 私有設定：~/.config/focusflow/server.env；資料：data/production；APK：data/releases。
 - 外部服務需使用獨立合法 LINE / YouTube / SMTP 帳號，憑證保留私有 env。未設定時相關功能會顯示服務尚未就緒。
 - 正式 HTTPS 已加入全站 request size / 公開登入限流，Uvicorn concurrency 上限；教材只向有課程權限的帳號開放。
-- SQLite 及媒體一致性備份應於暫停 API/Worker 時完整複製 data/production；使用 SQLite online backup 做資料庫快照。還原前先停服務，保留現有目錄並核對完整性、媒體與權限後才重啟。實際復原演練需獨立環境。
+- 執行 `.venv/bin/python -m scripts.backup_and_verify`：短暫停止本專案 API/Worker、SQLite 快照、媒體 SHA-256、完整性與外鍵檢查，最後重啟並驗證健康狀態。備份位於 `data/backups/`，首次正式示範資料已驗證成功。獨立還原啟動演練尚待。

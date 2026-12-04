@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -21,7 +23,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val store=SessionStore(this)
         setContent {
-            MaterialTheme(colorScheme=lightColorScheme(primary=Teal,secondary=Color(0xFF466E68),background=Color(0xFFF2F6F4),surface=Color(0xFFF2F6F4))) {
+            FocusFlowTheme {
                 FocusFlow(store)
             }
         }
@@ -68,12 +70,45 @@ fun FocusFlow(store:SessionStore) {
     fun go(destination:Destination) { stack.add(destination) }
     fun back(){ if(stack.size>1) stack.removeAt(stack.lastIndex) }
     BackHandler(stack.size>1) { back() }
-    Scaffold(topBar={
-        Surface(color=Color.White,shadowElevation=1.dp) {
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=16.dp,vertical=12.dp),
-                horizontalArrangement=Arrangement.SpaceBetween) {
-                if(stack.size>1) LinkButton("‹ 返回"){back()} else Text("FocusFlow",style=MaterialTheme.typography.titleLarge,color=Teal)
-                if(current!=null) LinkButton("登出"){ op.run { api.json("/auth/logout","POST");signOut() } }
+    val topLevel=listOf("home","courses","shorts","notifications","profile","users")
+    fun switchRoot(name:String) {
+        if(page.name==name) return
+        stack.clear();stack.add(Destination("home"))
+        if(name!="home") stack.add(Destination(name))
+    }
+    Scaffold(containerColor=FlowBackground,topBar={
+        Surface(color=MaterialTheme.colorScheme.surface,shadowElevation=1.dp) {
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=20.dp,vertical=10.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                if(stack.size>1) LinkButton("‹ 返回"){back()} else BrandMark()
+                Column(Modifier.weight(1f)) {
+                    Text("FocusFlow",style=MaterialTheme.typography.titleLarge,color=FlowDeep,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    if(current==null) Text("AI 學習空間",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if(current!=null) {
+                    if(stack.size==1) StatusPill(roleNames[current.string("role")].orEmpty(),true)
+                    LinkButton("登出"){ op.run { api.json("/auth/logout","POST");signOut() } }
+                }
+            }
+        }
+    },bottomBar={
+        if(current!=null && page.name in topLevel) {
+            val role=current.string("role")
+            val tabs=buildList {
+                add(Triple("home","首頁",FlowGlyph.HOME))
+                add(Triple("courses",if(role=="student")"學習" else "課程",FlowGlyph.BOOK))
+                if(role=="student") add(Triple("shorts","短片",FlowGlyph.PLAY))
+                if(role=="admin") add(Triple("users","帳號",FlowGlyph.USERS))
+                add(Triple("notifications","消息",FlowGlyph.BELL))
+                add(Triple("profile","我的",FlowGlyph.USER))
+            }
+            NavigationBar(containerColor=MaterialTheme.colorScheme.surface,tonalElevation=0.dp) {
+                tabs.forEach { (name,label,glyph)->
+                    val selected=page.name==name
+                    NavigationBarItem(selected=selected,onClick={switchRoot(name)},icon={
+                        FlowIcon(glyph,tint=if(selected)FlowDeep else MaterialTheme.colorScheme.onSurfaceVariant)
+                    },label={Text(label)},colors=NavigationBarItemDefaults.colors(indicatorColor=FlowMint))
+                }
             }
         }
     }) { padding ->
@@ -151,19 +186,27 @@ fun AuthScreen(endpoint:String,onEndpoint:(String)->Unit,onLogin:(JSONObject)->U
     var configure by remember { mutableStateOf(endpoint.contains("example.invalid")) }
     val op=rememberOperation()
     Page {
-        Heading("讓每段學習都有方向","課程影片・AI 助教・學習進度")
-        Section("伺服器") {
-            Text(endpoint,style=MaterialTheme.typography.bodySmall)
-            if(configure) {
-                Field("HTTPS 伺服器網址",server,{server=it})
-                Action("儲存並測試",!op.busy){op.run("伺服器連線成功"){
-                    val validated=validateEndpoint(server)
-                    Api(validated).json("/health");onEndpoint(validated);configure=false
-                }}
-            } else LinkButton("變更伺服器"){configure=true}
+        FlowHero("FOCUSFLOW / AI LEARNING","讓每段學習都有方向","觀看課程、即時提問，直接回到教師講解的關鍵片段。") {
+            Row(horizontalArrangement=Arrangement.spacedBy(16.dp),verticalAlignment=Alignment.CenterVertically) {
+                FlowIcon(FlowGlyph.PLAY,tint=Color.White)
+                FlowIcon(FlowGlyph.CHAT,tint=Color.White)
+                FlowIcon(FlowGlyph.SPARK,tint=Color.White)
+            }
+        }
+        if(configure) Section("伺服器") {
+            Text("請填入課程平台的 HTTPS 網址。",style=MaterialTheme.typography.bodyMedium)
+            Field("HTTPS 伺服器網址",server,{server=it})
+            Action("儲存並測試",!op.busy){op.run("伺服器連線成功"){
+                val validated=validateEndpoint(server)
+                Api(validated).json("/health");onEndpoint(validated);configure=false
+            }}
+            if(!endpoint.contains("example.invalid")) LinkButton("取消設定"){configure=false}
         }
         Section(when(mode){"register"->"學生註冊";"reset"->"忘記密碼";"activate"->"啟用修課帳號";else->"登入"}) {
-            if(mode=="login") Choice("角色",role,roleNames){role=it}
+            if(mode=="login") {
+                Text("選擇你的身分，登入專屬工作區。",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                Choice("角色",role,roleNames){role=it}
+            }
             if(mode=="register") Field("姓名",name,{name=it})
             if(mode!="activate") Field("Email",email,{email=it})
             if(mode=="reset") Action("寄送驗證碼",!op.busy && email.isNotBlank()){op.run("若帳號存在，驗證碼將寄至 Email"){
@@ -189,6 +232,7 @@ fun AuthScreen(endpoint:String,onEndpoint:(String)->Unit,onLogin:(JSONObject)->U
                 LinkButton("忘記密碼"){mode="reset";pass=""}
             } else LinkButton("返回登入"){mode="login";pass=""}
         }
+        if(!configure) Tile("變更伺服器",endpoint,FlowGlyph.SETTINGS){configure=true}
     }
 }
 
@@ -196,27 +240,64 @@ fun AuthScreen(endpoint:String,onEndpoint:(String)->Unit,onLogin:(JSONObject)->U
 fun Home(api:Api,user:JSONObject,go:(Destination)->Unit) {
     val role=user.string("role")
     Page {
-        Heading("你好，${user.string("name")}",roleNames[role].orEmpty()+"學習工作台")
-        Remote("dashboard",{api.json("/dashboard")}){ data,refresh ->
-            Section("總覽") {
-                val keys=mapOf("courses" to "課程","course_count" to "課程","videos" to "影片","completed" to "完成","questions_today" to "今日提問","students" to "學生","unread" to "未讀通知","users" to "使用者","reports" to "問題回報")
-                val numeric=data.keys().asSequence().filter { data.opt(it) is Number }.toList()
-                if(numeric.isEmpty()) Text("服務已連線")
-                numeric.forEach { Text("${keys[it] ?: it}：${data.opt(it)}") }
-                data.optJSONObject("services")?.let { services -> services.keys().forEach { Text("$it：${services.opt(it)}") } }
-                LinkButton("重新整理",refresh)
+        FlowHero(roleNames[role].orEmpty()+"工作台","你好，${user.string("name")}",
+            when(role) {"student"->"今天想複習什麼？從課程開始你的學習。";"teacher"->"管理課程、教材與學生的學習體驗。";else->"掌握平台運作、使用者與課程狀態。"}) {
+            Button(onClick={go(Destination("courses"))},colors=ButtonDefaults.buttonColors(containerColor=Color.White,contentColor=FlowDeep)) {
+                Text(if(role=="student")"我的課程" else "課程管理")
+                Spacer(Modifier.width(8.dp));FlowIcon(FlowGlyph.ARROW,Modifier.size(16.dp),FlowDeep)
             }
         }
-        Tile(if(role=="student")"我的課程" else "課程管理","課程與影片"){go(Destination("courses"))}
-        if(role=="student") {
-            Tile("短影音牆","依課程觀看教學短片"){go(Destination("shorts"))}
-            Tile("LINE 助教","綁定並切換提問課程"){go(Destination("line"))}
-            Tile("離線筆記","在手機保存個人學習筆記"){go(Destination("notes"))}
-            Tile("離線教材","觀看已授權的加密下載影片"){go(Destination("offline"))}
+        Text("學習總覽".takeIf{role=="student"} ?: "營運總覽",style=MaterialTheme.typography.titleLarge)
+        Remote("dashboard",{api.json("/dashboard")}){ data,refresh ->
+            val metrics=if(role=="student") listOf(
+                "修習課程" to data.optInt("courses").toString(),
+                "已完成影片" to "${data.optInt("completed")}/${data.optInt("videos")}",
+                "今日 AI 提問" to "${data.optInt("questions_today")}/${data.optInt("questions_limit")}",
+                "未讀通知" to data.optInt("unread").toString()
+            ) else listOf(
+                "已發布課程" to "${data.optInt("published")}/${data.optInt("courses")}",
+                "修課人次" to data.optInt("enrollments").toString(),
+                "學生提問" to data.optInt("questions").toString(),
+                "未讀通知" to data.optInt("unread").toString()
+            )
+            MetricRow(metrics)
+            if(role!="student") data.optJSONObject("video_status")?.let { statuses ->
+                Section("影片處理狀態") {
+                    if(statuses.length()==0) Text("尚無影片")
+                    statuses.keys().forEach { state ->
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+                            StatusPill(statusName(state),state=="completed")
+                            Text(statuses.optInt(state).toString(),style=MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                }
+            }
+            if(role=="admin") data.optJSONObject("services")?.let { services ->
+                Section("服務狀態") {
+                    services.keys().forEach { key ->
+                        val state=services.optString(key)
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+                            Text(mapOf("database" to "資料庫","llm" to "語言模型","embedding" to "向量服務")[key] ?: key)
+                            StatusPill(when(state){"ready"->"就緒";"configured"->"已設定";else->"尚未設定"},state in listOf("ready","configured"))
+                        }
+                    }
+                }
+            }
+            LinkButton("重新整理",refresh)
         }
-        if(role=="admin") Tile("使用者管理","建立、停用及維護角色"){go(Destination("users"))}
-        Tile("通知中心","課程更新與系統公告"){go(Destination("notifications"))}
-        Tile("問題回報",if(role=="admin")"審核與處理" else "提交使用問題"){go(Destination("reports"))}
-        Tile("個人資料","姓名、Email、密碼與頭像"){go(Destination("profile"))}
+        Text("探索功能",style=MaterialTheme.typography.titleLarge)
+        val features=buildList {
+            if(role=="student") {
+                add(FlowFeature("短影音牆","精華教學短片",FlowGlyph.PLAY,Destination("shorts")))
+                add(FlowFeature("LINE 助教","隨時提問",FlowGlyph.CHAT,Destination("line")))
+                add(FlowFeature("離線筆記","整理學習心得",FlowGlyph.NOTE,Destination("notes")))
+                add(FlowFeature("離線教材","下載與離線觀看",FlowGlyph.DOWNLOAD,Destination("offline")))
+            }
+            if(role=="admin") add(FlowFeature("使用者管理","帳號及角色",FlowGlyph.USERS,Destination("users")))
+            add(FlowFeature("通知中心","最新課程與公告",FlowGlyph.BELL,Destination("notifications")))
+            add(FlowFeature("問題回報",if(role=="admin")"審核與處理" else "提交使用問題",FlowGlyph.REPORT,Destination("reports")))
+            add(FlowFeature("個人資料","帳號與安全設定",FlowGlyph.USER,Destination("profile")))
+        }
+        FeatureGrid(features,go)
     }
 }

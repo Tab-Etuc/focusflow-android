@@ -347,6 +347,26 @@ class LiveUiTest {
         }
     }
 
+    @Test fun studentBottomNavigationAndDashboard() {
+        login("student").use {
+            await("學習總覽")
+            await("修習課程")
+            tap("學習")
+            await("我的課程")
+            tap("Synthetic SQL")
+            await("學習進度")
+            tap("‹ 返回")
+            tap("首頁")
+            await("你好，UI student")
+            tap("短片")
+            await("短影音牆")
+            tap("消息")
+            await("通知中心")
+            tap("我的")
+            await("個人資料")
+        }
+    }
+
     @Test fun adminViewsUsersAndReports() {
         login("admin").use {
             tap("使用者管理")

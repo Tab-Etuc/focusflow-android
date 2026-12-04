@@ -172,7 +172,7 @@ fun Lesson(api:Api,course:Long,initialVideo:Long,start:Long,session:SessionStore
     }
     fun jump(id:Long,position:Long) {videoId=id;seek=Seek(position,seek.serial+1);playback=Playback(position,false)}
     Page {
-        Heading("課程學習","觀看教材並向 AI 助教提問")
+        Heading("課程學習","影片、逐字稿與課程 AI 助教集中在此。")
         Remote("lesson-videos-$course",{api.rows("/courses/$course/videos?limit=100")}) { videos,refresh ->
             if(videos.isNotEmpty()) {
                 val options=videos.associate { it.getLong("id").toString() to it.string("title") }
@@ -183,17 +183,25 @@ fun Lesson(api:Api,course:Long,initialVideo:Long,start:Long,session:SessionStore
         }
         if(videoId>0) key(videoId) {
             Remote("video-$videoId",{api.json("/courses/$course/videos/$videoId")}) { video,_ ->
-                if(video.string("source_kind")=="youtube") YoutubeVideo(api,video.string("youtube_id"),seek,onPlayback={playback=it})
-                else {
-                    NativeVideo(api,course,videoId,seek){playback=it}
-                    DownloadMaterial(api,session,owner,course,videoId)
+                Section("正在播放") {
+                    Text(video.string("title"),style=MaterialTheme.typography.titleLarge)
+                    if(video.string("source_kind")=="youtube") YoutubeVideo(api,video.string("youtube_id"),seek,onPlayback={playback=it})
+                    else {
+                        NativeVideo(api,course,videoId,seek){playback=it}
+                        DownloadMaterial(api,session,owner,course,videoId)
+                    }
+                    TrackPlayback(api,course,videoId,playback)
                 }
-                TrackPlayback(api,course,videoId,playback)
             }
             Remote("transcript-$videoId",{api.rows("/courses/$course/videos/$videoId/transcript?limit=250")}) { rows,_ ->
                 Section("同步逐字稿") {
                     val active=rows.lastOrNull { it.optLong("start_ms")<=playback.position && it.optLong("end_ms")>playback.position }
-                    if(active!=null) Text(active.string("text"),color=Teal,style=MaterialTheme.typography.titleMedium)
+                    if(active!=null) Surface(color=FlowMint,shape=MaterialTheme.shapes.medium) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                            Text(timestamp(active.optLong("start_ms")),style=MaterialTheme.typography.labelMedium,color=Teal)
+                            Text(active.string("text"),color=FlowDeep,style=MaterialTheme.typography.bodyLarge)
+                        }
+                    } else Text("播放影片即可同步顯示這一段的逐字稿。",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     var expanded by remember {mutableStateOf(false)}
                     LinkButton(if(expanded)"收合逐字稿" else "展開完整逐字稿"){expanded=!expanded}
                     if(expanded) rows.forEach { row->Tile(timestamp(row.optLong("start_ms")),row.string("text")){jump(videoId,row.optLong("start_ms"))} }
@@ -202,6 +210,10 @@ fun Lesson(api:Api,course:Long,initialVideo:Long,start:Long,session:SessionStore
         }
         Remote("conversations-$course-${lastAnswer?.optLong("id")}",{api.rows("/courses/$course/conversations?limit=100")}) { conversations,refresh ->
             Section("AI 助教") {
+                Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                    BrandMark(36)
+                    Text("依照課程教材回答，附上可跳轉的來源。",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Choice("對話",conversation.toString(),mapOf("0" to "新對話")+conversations.associate { it.getLong("id").toString() to "對話 #${it.getLong("id")}" }){if(!op.busy){conversation=it.toLong();lastAnswer=null}}
                 Field("問題（最多 50 字）",question,{if(!op.busy && it.length<=50){question=it;requestId=UUID.randomUUID().toString()}},lines=2)
                 LinkButton("語音輸入") {
@@ -227,8 +239,12 @@ fun Lesson(api:Api,course:Long,initialVideo:Long,start:Long,session:SessionStore
                 }}
                 OperationStatus(op)
                 if(draftAnswer.isNotBlank()) {
-                    Text("回答生成中 · 引用驗證後才會確認",style=MaterialTheme.typography.labelMedium,color=Teal)
-                    Text(draftAnswer)
+                    Surface(shape=MaterialTheme.shapes.medium,color=FlowMint) {
+                        Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Text("回答生成中 · 引用驗證後才會確認",style=MaterialTheme.typography.labelMedium,color=Teal)
+                            Text(draftAnswer,style=MaterialTheme.typography.bodyLarge)
+                        }
+                    }
                 }
                 lastAnswer?.let { Message(it,{id,position->jump(id,position)}) { msg->
                     op.run {lastAnswer=api.json("/courses/$course/conversations/$conversation/messages/$msg/retry","POST")}
@@ -249,11 +265,24 @@ fun Lesson(api:Api,course:Long,initialVideo:Long,start:Long,session:SessionStore
 }
 @Composable
 fun Message(msg:JSONObject,onCitation:(Long,Long)->Unit,onRetry:(Long)->Unit) {
-    Text(msg.string("question"),style=MaterialTheme.typography.titleSmall,color=Teal)
-    Text(msg.string("answer").ifBlank {when(msg.string("status")){"pending"->"處理中";"stale"->"教材已更新，請重新提問";"failed"->"回答失敗：${msg.string("error")}";else->"暫無回答"}})
-    msg.items("citations").forEach { cite ->
-        Tile("${cite.string("title")} · ${timestamp(cite.optLong("start_ms"))}",cite.string("text")){onCitation(cite.getLong("video_id"),cite.getLong("start_ms"))}
+    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Surface(Modifier.align(androidx.compose.ui.Alignment.End).fillMaxWidth(.88f),color=FlowMint,shape=MaterialTheme.shapes.large) {
+            Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Text("你的問題",style=MaterialTheme.typography.labelMedium,color=Teal)
+                Text(msg.string("question"),style=MaterialTheme.typography.bodyLarge,color=FlowDeep)
+            }
+        }
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+            BrandMark(30)
+            Text("FocusFlow AI",style=MaterialTheme.typography.titleMedium,color=FlowDeep)
+        }
+        Text(msg.string("answer").ifBlank {when(msg.string("status")){"pending"->"處理中";"stale"->"教材已更新，請重新提問";"failed"->"回答失敗：${msg.string("error")}";else->"暫無回答"}},style=MaterialTheme.typography.bodyLarge)
+        val citations=msg.items("citations")
+        if(citations.isNotEmpty()) Text("相關教材片段 · ${citations.size}",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        citations.forEach { cite ->
+            Tile("${cite.string("title")} · ${timestamp(cite.optLong("start_ms"))}",cite.string("text"),FlowGlyph.PLAY){onCitation(cite.getLong("video_id"),cite.getLong("start_ms"))}
+        }
+        if(msg.string("status") in listOf("failed","pending")) LinkButton("重試此題"){onRetry(msg.getLong("id"))}
     }
-    if(msg.string("status") in listOf("failed","pending")) LinkButton("重試此題"){onRetry(msg.getLong("id"))}
-    HorizontalDivider()
+    HorizontalDivider(color=FlowLine)
 }

@@ -96,7 +96,7 @@ test("teacher: approved script to real rendered video and publication", async ({
   await page.getByRole("button", { name: /Synthetic SQL/ }).click();
   await page.getByRole("button", { name: "AI 短影音", exact: true }).click();
   await page.getByRole("button", { name: /第二支 SQL 教學/ }).click();
-  await page.getByLabel("已揭露 AI 輔助製作").check();
+  await page.getByLabel("已揭露 AI 輔助製作", { exact: true }).check();
   await page.getByLabel("同意將核准的腳本旁白送至語音服務").check();
   await page.getByRole("button", { name: "AI 自動生成影片" }).click();
   await expect(page.getByText("已加入影片生成佇列")).toBeVisible();
@@ -141,4 +141,113 @@ test("mobile responsive view and admin access use the same application", async (
     animations: "disabled",
     fullPage: true,
   });
+});
+
+test("student encrypted offline media, notes, restored session, LINE and reports", async ({
+  page,
+  context,
+}) => {
+  await login(page, "student");
+  await page.getByRole("button", { name: "離線筆記", exact: true }).click();
+  await page.getByLabel("筆記內容").fill("LEFT JOIN：左表保留。");
+  await page.getByRole("button", { name: "儲存筆記" }).click();
+  await expect(page.getByText("筆記已儲存")).toBeVisible();
+  await page.getByRole("button", { name: "我的課程", exact: true }).click();
+  await page.getByRole("button", { name: /Synthetic SQL/ }).click();
+  await page.getByRole("button", { name: /JOIN lesson/ }).click();
+  await page.getByRole("button", { name: "下載離線教材" }).click();
+  await expect(page.getByText("已加密下載至離線教材")).toBeVisible({
+    timeout: 30000,
+  });
+  await page.getByRole("button", { name: "LINE 助教", exact: true }).click();
+  await page.getByRole("button", { name: "產生一次性綁定碼" }).click();
+  await expect(page.getByText(/^綁定 [A-Za-z0-9_-]+$/)).toBeVisible();
+  await page.getByRole("button", { name: "問題回報", exact: true }).click();
+  await page.getByLabel("類別", { exact: true }).fill("跨平台驗收");
+  await page.getByLabel("問題描述").fill("合成測試回報");
+  await page.getByRole("button", { name: "送出回報" }).click();
+  await expect(page.getByText("回報已送出")).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
+    .toBe(true);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "你好，UI student" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "離線筆記", exact: true }).click();
+  await expect(page.getByLabel("筆記內容")).toHaveValue(
+    "LEFT JOIN：左表保留。",
+  );
+  await page.getByRole("button", { name: "離線教材", exact: true }).click();
+  await page.getByRole("button", { name: "離線播放" }).click();
+  const video = page.locator("video");
+  await expect
+    .poll(() => video.evaluate((v) => (v as HTMLVideoElement).readyState))
+    .toBeGreaterThan(0);
+  await video.evaluate((v) => (v as HTMLVideoElement).play());
+  await expect
+    .poll(() => video.evaluate((v) => (v as HTMLVideoElement).currentTime))
+    .toBeGreaterThan(0);
+  await context.setOffline(false);
+  await page.getByRole("button", { name: "返回", exact: true }).click();
+  await page.getByRole("button", { name: "刪除下載" }).click();
+  await expect(page.getByText("目前沒有有效的離線教材")).toBeVisible();
+  await page.getByRole("button", { name: "登出", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "歡迎回來" })).toBeVisible();
+});
+
+test("teacher roster import, invitation and persistent batch history", async ({
+  page,
+}) => {
+  await login(page, "teacher");
+  await page
+    .getByRole("button", { name: "課程管理", exact: true })
+    .first()
+    .click();
+  await page.getByRole("button", { name: /Synthetic SQL/ }).click();
+  await page.getByRole("button", { name: "修課名單", exact: true }).click();
+  await page
+    .getByLabel("CSV 名單")
+    .setInputFiles({
+      name: "roster.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(
+        "name,email,student_id\n測試學生,shared-test@example.test,S001\n",
+      ),
+    });
+  await page.getByRole("button", { name: "匯入名單" }).click();
+  await expect(page.getByText("名單匯入完成")).toBeVisible();
+  await expect(page.getByText("shared-test@example.test")).toBeVisible();
+  await expect(page.getByText(/邀請碼：/)).toBeVisible();
+  await page.getByRole("button", { name: "影片管理", exact: true }).click();
+  await page
+    .getByRole("button", { name: /批次 #/ })
+    .first()
+    .click();
+  await expect(
+    page.getByText("JOIN lesson", { exact: true }).first(),
+  ).toBeVisible();
+});
+
+test("admin review actual report and publish announcement", async ({
+  page,
+}) => {
+  await login(page, "admin");
+  await page.getByRole("button", { name: "問題回報管理", exact: true }).click();
+  const report = page
+    .locator(".card")
+    .filter({ has: page.getByRole("heading", { name: "跨平台驗收" }) });
+  await expect(report).toBeVisible();
+  await report.getByLabel("處理狀態").selectOption("resolved");
+  await report.getByLabel("處理備註").fill("已確認");
+  await report.getByRole("button", { name: "更新回報" }).click();
+  await expect(
+    report.getByText("medium · resolved", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "通知中心", exact: true }).click();
+  await page.getByLabel("公告標題").fill("驗收公告");
+  await page.getByLabel("公告內容").fill("跨平台功能測試完成");
+  await page.getByRole("button", { name: "發布公告" }).click();
+  await expect(page.getByText("公告已發布")).toBeVisible();
 });

@@ -45,6 +45,22 @@ import {
 } from "./ui";
 import { CourseGrid, StudentCourse, Lesson, ShortsWall } from "./student";
 import { ManageCourses, ManageCourse } from "./teacher";
+import {
+  AccountRecovery,
+  FullProfile,
+  LineBinding,
+  Reports,
+  Announcement,
+} from "./account";
+import { OfflineLibrary, Notes } from "./offline";
+import {
+  saveSession,
+  restoreSession,
+  clearSession,
+  sessionStillActive,
+} from "./local";
+import { ApiError } from "./api";
+import { AdminUserEditor } from "./admin_user";
 import "./style.css";
 
 const roles = ["student", "teacher", "admin"] as const;
@@ -68,6 +84,7 @@ function Login({
     [name, setName] = useState(""),
     [base, setBase] = useState(initialBase),
     [register, setRegister] = useState(false);
+  const [recovery, setRecovery] = useState<"reset" | "activate">();
   const action = useAction();
   async function submit() {
     const endpoint = isNative ? validateBase(base) : "";
@@ -127,58 +144,109 @@ function Login({
           <p className="eyebrow">WELCOME TO FOCUSFLOW</p>
           <h1>{register ? "建立學生帳號" : "歡迎回來"}</h1>
           <p className="muted">登入 FocusFlow，開始你的學習旅程。</p>
-          {!register && (
-            <div className="role-picker">
-              {roles.map((value) => (
+          {recovery ? (
+            <AccountRecovery
+              api={new Api(isNative ? base : "")}
+              mode={recovery}
+              onSession={(s) => onLogin(isNative ? validateBase(base) : "", s)}
+              back={() => setRecovery(undefined)}
+            />
+          ) : (
+            <>
+              {!register && (
+                <div className="role-picker">
+                  {roles.map((value) => (
+                    <button
+                      key={value}
+                      className={role === value ? "selected" : ""}
+                      onClick={() => setRole(value)}
+                    >
+                      {label(value)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <form
+                className="stack"
+                onSubmit={(e) => formAction(e, () => void action.run(submit))}
+              >
+                {isNative && (
+                  <Field
+                    label="伺服器 HTTPS 網址"
+                    value={base}
+                    onChange={setBase}
+                    type="url"
+                  />
+                )}
+                {register && (
+                  <Field label="姓名" value={name} onChange={setName} />
+                )}
+                <Field
+                  label="Email"
+                  value={email}
+                  onChange={setEmail}
+                  type="email"
+                />
+                <Field
+                  label="密碼"
+                  type="password"
+                  value={password}
+                  onChange={setPassword}
+                />
+                <Feedback {...action} />
+                <Submit busy={action.busy}>
+                  {register ? "註冊並登入" : "登入"} <ArrowRight size={18} />
+                </Submit>
+              </form>
+              <button
+                className="link"
+                onClick={() => {
+                  setRegister((v) => !v);
+                  setRole("student");
+                }}
+              >
+                {register ? "返回登入" : "學生自助註冊"}
+              </button>
+              <div className="row wrap">
                 <button
-                  key={value}
-                  className={role === value ? "selected" : ""}
-                  onClick={() => setRole(value)}
+                  className="link"
+                  onClick={() => {
+                    if (isNative) {
+                      try {
+                        validateBase(base);
+                      } catch (e) {
+                        void action.run(async () => {
+                          throw e;
+                        });
+                        return;
+                      }
+                    }
+                    setRecovery("reset");
+                  }}
                 >
-                  {label(value)}
+                  忘記密碼
                 </button>
-              ))}
-            </div>
+                <button
+                  className="link"
+                  onClick={() => {
+                    if (isNative) {
+                      try {
+                        validateBase(base);
+                      } catch (e) {
+                        void action.run(async () => {
+                          throw e;
+                        });
+                        return;
+                      }
+                    }
+                    setRecovery("activate");
+                  }}
+                >
+                  啟用受邀帳號
+                </button>
+              </div>
+            </>
           )}
-          <form
-            className="stack"
-            onSubmit={(e) => formAction(e, () => void action.run(submit))}
-          >
-            {isNative && (
-              <Field
-                label="伺服器 HTTPS 網址"
-                value={base}
-                onChange={setBase}
-                type="url"
-              />
-            )}
-            {register && <Field label="姓名" value={name} onChange={setName} />}
-            <Field
-              label="Email"
-              value={email}
-              onChange={setEmail}
-              type="email"
-            />
-            <Field
-              label="密碼"
-              type="password"
-              value={password}
-              onChange={setPassword}
-            />
-            <Feedback {...action} />
-            <Submit busy={action.busy}>
-              {register ? "註冊並登入" : "登入"} <ArrowRight size={18} />
-            </Submit>
-          </form>
-          <button
-            className="link"
-            onClick={() => {
-              setRegister((v) => !v);
-              setRole("student");
-            }}
-          >
-            {register ? "返回登入" : "學生自助註冊"}
-          </button>
           <p className="footnote">
             同一個 FocusFlow 帳號可在網頁與 Android App 使用。
           </p>
@@ -204,6 +272,14 @@ type DashboardData = {
   questions?: number;
   unread: number;
   users?: Record<string, number>;
+  video_status?: Record<string, number>;
+  services?: Record<string, string>;
+  recent_events?: {
+    id: number;
+    action: string;
+    actor: string;
+    created_at: number;
+  }[];
 };
 function Dashboard({
   api,
@@ -312,6 +388,50 @@ function Dashboard({
           </Card>
         ))}
       </div>
+      {user.role !== "student" && d?.video_status && (
+        <Card title="教材處理狀態">
+          <div className="row wrap">
+            {Object.entries(d.video_status).map(([status, count]) => (
+              <span className="tag" key={status}>
+                {label(status)}：{count}
+              </span>
+            ))}
+          </div>
+        </Card>
+      )}
+      {user.role === "admin" && d?.services && (
+        <div className="two-col">
+          <Card title="服務狀態">
+            {Object.entries(d.services).map(([name, status]) => (
+              <div className="row spread" key={name}>
+                <strong>{name}</strong>
+                <span className="tag">{status}</span>
+              </div>
+            ))}
+          </Card>
+          <Card title="帳號統計">
+            {Object.entries(d.users || {}).map(([role, count]) => (
+              <div className="row spread" key={role}>
+                <strong>{label(role)}</strong>
+                <span>{count}</span>
+              </div>
+            ))}
+          </Card>
+        </div>
+      )}
+      {user.role === "admin" && d?.recent_events && (
+        <Card title="近期稽核紀錄">
+          {d.recent_events.map((item) => (
+            <div key={item.id} className="data-row">
+              <strong>{item.action}</strong>
+              <p>
+                {item.actor} ·{" "}
+                {new Date(item.created_at * 1000).toLocaleString("zh-TW")}
+              </p>
+            </div>
+          ))}
+        </Card>
+      )}
       <h2 className="section-title">探索功能</h2>
       <div className="feature-grid">
         {features.map(({ title, description, icon: Icon, page }) => (
@@ -328,12 +448,21 @@ function Dashboard({
     </>
   );
 }
-function Notifications({ api }: { api: Api }) {
+function Notifications({
+  api,
+  user,
+  onOpen,
+}: {
+  api: Api;
+  user: User;
+  onOpen: (n: Notification) => void;
+}) {
   const action = useAction();
   const [refresh, setRefresh] = useState(0);
   return (
     <>
       <Title title="通知中心" />
+      {user.role === "admin" && <Announcement api={api} />}
       <button
         className="secondary"
         disabled={action.busy}
@@ -366,6 +495,7 @@ function Notifications({ api }: { api: Api }) {
                         "POST",
                       );
                       setRefresh((r) => r + 1);
+                      onOpen(n);
                     })
                   }
                 >
@@ -383,49 +513,6 @@ function Notifications({ api }: { api: Api }) {
             </div>
           )}
         />
-      </Card>
-    </>
-  );
-}
-function Profile({
-  api,
-  user,
-  onUser,
-}: {
-  api: Api;
-  user: User;
-  onUser: (u: User) => void;
-}) {
-  const [name, setName] = useState(user.name);
-  const action = useAction();
-  return (
-    <>
-      <Title title="個人資料" />
-      <Card title="帳號資訊">
-        <form
-          className="stack"
-          onSubmit={(e) =>
-            formAction(
-              e,
-              () =>
-                void action.run(async () => {
-                  const data = await api.json<{ user: User }>(
-                    "/me/profile",
-                    "PATCH",
-                    { name },
-                  );
-                  onUser(data.user);
-                }, "個人資料已更新"),
-            )
-          }
-        >
-          <Field label="姓名" value={name} onChange={setName} />
-          <p className="muted">
-            {user.email} · {label(user.role)}
-          </p>
-          <Submit busy={action.busy}>儲存</Submit>
-        </form>
-        <Feedback {...action} />
       </Card>
     </>
   );
@@ -518,28 +605,13 @@ function AdminUsers({ api, user }: { api: Api; user: User }) {
           render={(items) => (
             <div className="stack">
               {items.map((u) => (
-                <div className="row spread data-row" key={u.id}>
-                  <div>
-                    <strong>{u.name}</strong>
-                    <p>
-                      {u.email} · {label(u.role)} · {u.active ? "啟用" : "停用"}
-                    </p>
-                  </div>
-                  <button
-                    disabled={u.id === user.id || action.busy}
-                    className="secondary"
-                    onClick={() =>
-                      void action.run(async () => {
-                        await api.json("/admin/users/" + u.id, "PATCH", {
-                          active: !u.active,
-                        });
-                        setRefresh((r) => r + 1);
-                      })
-                    }
-                  >
-                    {u.active ? "停用" : "啟用"}
-                  </button>
-                </div>
+                <AdminUserEditor
+                  key={u.id}
+                  api={api}
+                  item={u}
+                  actor={user}
+                  reload={() => setRefresh((r) => r + 1)}
+                />
               ))}
             </div>
           )}
@@ -558,7 +630,7 @@ function Workspace({
   base: string;
   session: Session;
   onLogout: () => void;
-  onUser: (u: User) => void;
+  onUser: (u: Partial<Session> & { user: User }) => void;
 }) {
   const [page, setPage] = useState("home"),
     [course, setCourse] = useState<Course>(),
@@ -585,11 +657,21 @@ function Workspace({
       icon: BookOpen,
     },
     ...(user.role === "student"
-      ? [{ page: "shorts", title: "短影音牆", icon: Clapperboard }]
+      ? [
+          { page: "shorts", title: "短影音牆", icon: Clapperboard },
+          { page: "offline", title: "離線教材", icon: BookOpen },
+          { page: "notes", title: "離線筆記", icon: BookOpen },
+          { page: "line", title: "LINE 助教", icon: Sparkles },
+        ]
       : []),
     ...(user.role === "admin"
       ? [{ page: "users", title: "帳號管理", icon: Users }]
       : []),
+    {
+      page: "reports",
+      title: user.role === "admin" ? "問題回報管理" : "問題回報",
+      icon: Activity,
+    },
     { page: "notifications", title: "通知中心", icon: Bell },
     { page: "profile", title: "個人資料", icon: Settings },
   ];
@@ -603,8 +685,11 @@ function Workspace({
   };
   const logout = () =>
     void action.run(async () => {
-      await api.json("/auth/logout", "POST");
-      onLogout();
+      try {
+        await api.json("/auth/logout", "POST");
+      } finally {
+        onLogout();
+      }
     });
   return (
     <div className="app-shell">
@@ -683,6 +768,7 @@ function Workspace({
                   <Lesson
                     key={course.id + ":" + video.id}
                     api={api}
+                    session={session}
                     course={course}
                     video={video}
                     initialSeek={initialSeek}
@@ -720,9 +806,38 @@ function Workspace({
           ) : page === "users" && user.role === "admin" ? (
             <AdminUsers api={api} user={user} />
           ) : page === "notifications" ? (
-            <Notifications api={api} />
+            <Notifications
+              api={api}
+              user={user}
+              onOpen={(n) => {
+                if (n.course_id)
+                  void action.run(async () => {
+                    const c = await api.json<Course>("/courses/" + n.course_id);
+                    navigate("courses");
+                    setCourse(c);
+                    if (
+                      n.kind === "video_ready" &&
+                      n.target_id &&
+                      user.role === "student"
+                    )
+                      open(
+                        await api.json<Video>(
+                          "/courses/" + c.id + "/videos/" + n.target_id,
+                        ),
+                      );
+                  });
+              }}
+            />
           ) : page === "profile" ? (
-            <Profile api={api} user={user} onUser={onUser} />
+            <FullProfile api={api} user={user} onUpdate={onUser} />
+          ) : page === "reports" ? (
+            <Reports api={api} user={user} />
+          ) : page === "line" && user.role === "student" ? (
+            <LineBinding api={api} />
+          ) : page === "notes" && user.role === "student" ? (
+            <Notes api={api} session={session} />
+          ) : page === "offline" && user.role === "student" ? (
+            <OfflineLibrary api={api} session={session} />
           ) : (
             <Empty />
           )}
@@ -736,21 +851,115 @@ function App() {
   const [state, setState] = useState<{ base: string; session: Session } | null>(
     null,
   );
-  const logout = useMemo(() => () => setState(null), []);
-  return state ? (
-    <Workspace
-      key={state.session.access_token}
-      base={state.base}
-      session={state.session}
-      onLogout={logout}
-      onUser={(u) =>
-        setState((old) =>
-          old ? { ...old, session: { ...old.session, user: u } } : null,
-        )
-      }
-    />
-  ) : (
-    <Login onLogin={(base, session) => setState({ base, session })} />
+  const [loading, setLoading] = useState(true),
+    [error, setError] = useState("");
+  const logout = useMemo(
+    () => () => {
+      if (state) void clearSession(state.base, state.session).catch(() => {});
+      setState((old) => (old === state ? null : old));
+    },
+    [state],
+  );
+  useEffect(() => {
+    let active = true;
+    void restoreSession()
+      .then(async (stored) => {
+        if (!stored) return;
+        try {
+          const user = await new Api(
+            stored.base,
+            stored.session.access_token,
+          ).json<User>(
+            "/auth/me",
+            "GET",
+            undefined,
+            AbortSignal.timeout(10000),
+          );
+          stored.session.user = user;
+          await saveSession(stored.base, stored.session);
+        } catch (e) {
+          if (e instanceof ApiError && [401, 403].includes(e.status)) {
+            await clearSession();
+            return;
+          }
+          if (
+            stored.session.user.role !== "student" ||
+            (e instanceof ApiError && e.status < 500)
+          )
+            return;
+        }
+        if (active) setState(stored);
+      })
+      .catch((e) => setError(errorText(e)))
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!state) return;
+    const check = () => {
+      if (Date.now() >= state.session.expires_at * 1000) logout();
+      else
+        void sessionStillActive(state.base, state.session)
+          .then((ok) => {
+            if (!ok) setState((old) => (old === state ? null : old));
+          })
+          .catch(() => {});
+    };
+    const timer = setInterval(check, 3000);
+    const online = () => {
+      void new Api(state.base, state.session.access_token, logout)
+        .json("/auth/me")
+        .catch(() => {});
+    };
+    window.addEventListener("online", online);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", online);
+    };
+  }, [state, logout]);
+  async function apply(base: string, session: Session) {
+    try {
+      await saveSession(base, session);
+      setState({ base, session });
+      setError("");
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+  if (loading)
+    return (
+      <main className="content">
+        <Feedback busy />
+      </main>
+    );
+  return (
+    <>
+      {error && <Feedback error={error} />}{" "}
+      {state ? (
+        <Workspace
+          key={state.session.access_token}
+          base={state.base}
+          session={state.session}
+          onLogout={logout}
+          onUser={(u) => void apply(state.base, { ...state.session, ...u })}
+        />
+      ) : (
+        <Login onLogin={(base, session) => void apply(base, session)} />
+      )}
+    </>
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
+if (
+  !isNative &&
+  "serviceWorker" in navigator &&
+  location.pathname.startsWith("/app/")
+) {
+  void navigator.serviceWorker
+    .register("./sw.js", { scope: "./" })
+    .catch(() => {});
+}

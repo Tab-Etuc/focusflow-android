@@ -21,7 +21,7 @@ def main():
         raise SystemExit("Invalid release version")
     root=Path(__file__).resolve().parents[1]
     sdk=Path(os.environ.get("ANDROID_HOME",str(Path.home()/"Android/Sdk")))
-    signing=Path.home()/".config/focusflow-signing"
+    signing=Path.home()/(".config/focusflow-shared-signing" if args.shared else ".config/focusflow-signing")
     password=(signing/"passphrase").read_text().strip()
     env={**os.environ,"ANDROID_HOME":str(sdk),"FOCUSFLOW_SIGNING_PASSWORD":password}
     if args.shared:

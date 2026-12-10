@@ -31,6 +31,16 @@ import {
 } from "./ui";
 import { Media } from "./media";
 import { CourseGrid } from "./student";
+import {
+  CourseOptions,
+  RosterImport,
+  ReissueInvite,
+  BatchUpload,
+  BatchHistory,
+  AttachVideo,
+  VideoOptions,
+  ManualShort,
+} from "./teacher_extra";
 
 export function ManageCourses({
   api,
@@ -179,6 +189,11 @@ function Enrollments({ api, root }: { api: Api; root: string }) {
         </form>
         <Feedback {...action} />
       </Card>
+      <RosterImport
+        api={api}
+        root={root}
+        reload={() => setRefresh((x) => x + 1)}
+      />
       <Card title="修課名單">
         <Pager<Enrollment>
           key={refresh}
@@ -214,6 +229,9 @@ function Enrollments({ api, root }: { api: Api; root: string }) {
                   >
                     {student.active ? "撤銷修課" : "重新指派"}
                   </button>
+                  {student.active && student.account_active === 0 && (
+                    <ReissueInvite api={api} root={root} id={student.id} />
+                  )}
                 </div>
               ))}
             </div>
@@ -295,6 +313,17 @@ function Videos({ api, root }: { api: Api; root: string }) {
         </form>
         <Feedback {...action} />
       </Card>
+      <BatchUpload
+        api={api}
+        root={root}
+        reload={() => setRefresh((x) => x + 1)}
+      />
+      <BatchHistory api={api} root={root} revision={refresh} />
+      <AttachVideo
+        api={api}
+        root={root}
+        reload={() => setRefresh((x) => x + 1)}
+      />
       <Card title="教材處理紀錄">
         <Pager<Video>
           key={refresh}
@@ -341,6 +370,12 @@ function Videos({ api, root }: { api: Api; root: string }) {
                       )}
                     </div>
                   </div>
+                  <VideoOptions
+                    api={api}
+                    root={root}
+                    video={v}
+                    reload={() => setRefresh((x) => x + 1)}
+                  />
                   {preview === v.id && (
                     <Media
                       api={api}
@@ -382,6 +417,7 @@ function ScriptPanel({
     [consent, setConsent] = useState(false),
     [disclose, setDisclose] = useState(false);
   const action = useAction();
+  const [mode, setMode] = useState<"narrative" | "retrieval">("narrative");
   const script = resource.data;
   const latest = script?.versions.find(
     (v) => v.version === script.current_version,
@@ -393,7 +429,7 @@ function ScriptPanel({
         version: script.current_version,
         action: decision,
         feedback,
-        mode: "narrative",
+        mode,
       });
       resource.reload();
       reload();
@@ -426,6 +462,20 @@ function ScriptPanel({
               </p>
             ))}
           </details>
+          <details>
+            <summary>腳本版本紀錄</summary>
+            {script.versions.map((v) => (
+              <div className="scene" key={v.version}>
+                <strong>
+                  修訂 {v.version}：{v.content.title}
+                </strong>
+                <p>{v.content.hook}</p>
+                {v.content.scenes.map((scene, i) => (
+                  <p key={i}>{scene.narration}</p>
+                ))}
+              </div>
+            ))}
+          </details>
           {script.status === "draft" && (
             <>
               <label className="field">
@@ -434,6 +484,18 @@ function ScriptPanel({
                   value={feedback}
                   onChange={(e) => setFeedback(e.target.value)}
                 />
+              </label>
+              <label className="field">
+                <span>修改模式</span>
+                <select
+                  value={mode}
+                  onChange={(e) =>
+                    setMode(e.target.value as "narrative" | "retrieval")
+                  }
+                >
+                  <option value="narrative">調整敘事</option>
+                  <option value="retrieval">重新檢索教材</option>
+                </select>
               </label>
               <div className="row wrap">
                 <button
@@ -498,6 +560,12 @@ function ScriptPanel({
               >
                 <Sparkles size={19} /> AI 自動生成影片
               </button>
+              <ManualShort
+                api={api}
+                root={root}
+                script={script}
+                reload={reload}
+              />
             </>
           )}
         </>
@@ -555,6 +623,20 @@ function AssetPanel({
           }
         >
           伺服器播放並送審
+        </button>
+      )}
+      {["queued", "upload_failed"].includes(asset.status) && (
+        <button
+          className="secondary"
+          disabled={action.busy}
+          onClick={() =>
+            void action.run(async () => {
+              await api.json(path + "/upload", "POST");
+              reload();
+            }, "影片已上傳")
+          }
+        >
+          上傳至 YouTube（不公開）
         </button>
       )}
       {asset.status === "uploaded" && (
@@ -770,7 +852,10 @@ export function ManageCourse({
         ))}
       </div>
       {tab === "settings" ? (
-        <CourseSettings api={api} course={course} onUpdate={onUpdate} />
+        <>
+          <CourseSettings api={api} course={course} onUpdate={onUpdate} />
+          <CourseOptions api={api} course={course} back={back} />
+        </>
       ) : tab === "videos" ? (
         <Videos api={api} root={root} />
       ) : tab === "students" ? (

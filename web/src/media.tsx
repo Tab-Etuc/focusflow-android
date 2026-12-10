@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Api, errorText } from "./api";
+import { Api, errorText, isNative } from "./api";
+import { enterPip } from "./device";
 import { Feedback } from "./ui";
 
 export interface Seek {
@@ -157,6 +158,17 @@ export function Media({
           if (src) setError("影片目前無法播放，請重新開啟。");
         }}
       />
+      {src && !vertical && (isNative || document.pictureInPictureEnabled) && (
+        <button
+          className="link"
+          onClick={() => {
+            if (video.current)
+              void enterPip(video.current).catch((e) => setError(errorText(e)));
+          }}
+        >
+          子母畫面
+        </button>
+      )}
     </>
   );
 }

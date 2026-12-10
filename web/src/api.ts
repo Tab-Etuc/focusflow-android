@@ -108,12 +108,16 @@ export interface Enrollment {
   name: string;
   email: string;
   active: number;
+  account_active?: number;
 }
 export interface Notification {
   id: number;
   title: string;
   body: string;
   read_at: number | null;
+  course_id?: number | null;
+  kind?: string;
+  target_id?: number | null;
 }
 export interface AdminUser extends User {
   active: number;
@@ -153,6 +157,13 @@ const errors: Record<string, string> = {
   provider_timeout: "AI 服務逾時",
   provider_unavailable: "AI 服務暫時無法連線",
   no_script_evidence: "目前沒有足夠教材證據",
+  mail_not_configured: "尚未設定郵件服務",
+  youtube_not_configured: "尚未設定 YouTube 授權",
+  invalid_or_expired_reset: "驗證碼無效或已到期",
+  invalid_invitation: "邀請碼無效或已到期",
+  offline_not_allowed: "此教材未開放離線下載",
+  invalid_current_password: "目前密碼錯誤",
+  current_password_required: "請輸入目前密碼",
 };
 export class ApiError extends Error {
   constructor(
@@ -228,6 +239,32 @@ export class Api {
           "=" +
           encodeURIComponent(cursor);
     return this.json<Page<T>>(url, "GET", undefined, signal);
+  }
+  async form<T = unknown>(
+    path: string,
+    method: string,
+    body: FormData,
+  ): Promise<T> {
+    const response = await this.fetch(path, { method, body });
+    return (response.status === 204 ? undefined : await response.json()) as T;
+  }
+  async blob(path: string, signal?: AbortSignal): Promise<Blob> {
+    return (await this.fetch(path, { signal })).blob();
+  }
+  async range(
+    path: string,
+    start: number,
+    end: number,
+    signal?: AbortSignal,
+  ): Promise<ArrayBuffer> {
+    const response = await this.fetch(path, {
+      signal,
+      headers: { Range: "bytes=" + start + "-" + end },
+    });
+    const data = await response.arrayBuffer();
+    if (response.status !== 206 || data.byteLength !== end - start + 1)
+      throw new Error("教材下載資料不完整");
+    return data;
   }
   async media(path: string, signal?: AbortSignal) {
     const grant = await this.json<{ url: string; expires_at: number }>(

@@ -107,3 +107,5 @@ UC-01 FR-01/02/04；UC-02 FR-05/06/07；UC-03 FR-08–11；UC-04 FR-07/12–16�
 - FR-08/11 補充：40 passed；教師明確同意後可將本機已處理課程影片以 YouTube unlisted 上傳；保留權限控制原始影片，刪除時私有化佇列；實際 OAuth 待設定。
 - Android 整合：2026-12-03，Android 15 / SDK 35 / JDK 21，真實 Uvicorn、SQLite 與自有 AI；3 項 instrumentation 測試通過（學生登入、問答及引用操作；教師新增課程及指派；管理員使用者列表），資料庫寫入已核對。後續一般影片 YouTube 選用上傳介面與登入失效處理已通過重新建置及 Lint，尚未重新執行完整 UI 測試。
 - Release：Debug / Release 建置與 Lint 通過；R8 APK 約 2.1 MiB，SHA-256 60fdaa2e275547c07d34e41bbc565a7ce4ee1a62ce46217002584fd4d14141b9，v2/v3 簽章驗證、模擬器安裝與啟動成功。完整 UI、真實外部服務、語音轉錄、NFR、50 題及公開 HTTPS 驗收仍保留未勾選。
+
+- 跨平台遷移及正式部署（2026-12-11）：71 項後端測試、最終 6/6 真實 HTTP/SQLite/模型/媒體瀏覽器操作測試通過，涵蓋離線重開播放、加密筆記、LINE 綁定碼、回報、CSV/邀請/批次歷史及公告。新增個資安全、教師維護與管理員帳號編輯、Android Keystore/語音/PiP 橋接；正式 Release/Lint、v2/v3 簽章、公開下載雜湊及全部 Web 資產逐檔一致、npm audit 零漏洞。公開 HTTPS 示範課程完成實際登入、Range、RAG 引用及生成短片審核發布。新版 Android 實際執行受無 KVM 與軟體模擬器資源限制；正式 LINE/YouTube/SMTP 憑證、大型離線影片及裝置專屬行為待驗。詳見 docs/CROSS_PLATFORM.md。

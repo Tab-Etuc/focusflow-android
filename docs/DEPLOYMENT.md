@@ -40,3 +40,8 @@ tailscale funnel status
 - 外部服務需使用獨立合法 LINE / YouTube / SMTP 帳號，憑證保留私有 env。未設定時相關功能會顯示服務尚未就緒。
 - 正式 HTTPS 已加入全站 request size / 公開登入限流，Uvicorn concurrency 上限；教材只向有課程權限的帳號開放。
 - 執行 `.venv/bin/python -m scripts.backup_and_verify`：短暫停止本專案 API/Worker、SQLite 快照、媒體 SHA-256、完整性與外鍵檢查，最後重啟並驗證健康狀態。備份位於 `data/backups/`，首次正式示範資料已驗證成功。獨立還原演練：執行 `.venv/bin/python -m scripts.restore_drill --backup data/backups/<timestamp>`，以隔離副本啟動 loopback HTTP，檢查三角色、既有問答與引用、逐字稿、Range 播放、未登入及未修課隔離。2026-12-04 既有示範備份實測還原與驗證 1.161 秒；原正式資料與服務保持運作。此時間適用目前小型示範資料。
+
+
+## 2026-12-11 共用前端部署
+
+React/Capacitor 共用前端已部署至原獨立 8443 HTTPS 入口，API/Worker active，原 CodexPro 入口維持原設定。網頁 `/app/` 與新 APK `/download-shared.apk` 的實際 HTTPS 下載通過。正式資料先備份並完成 SQLite 完整性檢查，保留既有帳號及課程。專屬 APK 簽章、建置指令、展示帳號私有檔案位置及實測限制見 [CROSS_PLATFORM.md](CROSS_PLATFORM.md)。

@@ -33,6 +33,9 @@ import {
   formAction,
 } from "./ui";
 import { Media, type Seek } from "./media";
+import { OfflineDownload } from "./offline";
+import { recognizeVoice, voiceAvailable } from "./device";
+import type { Session } from "./api";
 
 type Transcript = Pick<Citation, "id" | "start_ms" | "end_ms" | "text">;
 export function CourseGrid({
@@ -581,6 +584,20 @@ function ChatPanel({
         </label>
         <div className="row spread">
           <small className="muted">{question.length}/50</small>
+          {voiceAvailable && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={action.busy}
+              onClick={() =>
+                void action.run(async () =>
+                  setQuestion((await recognizeVoice()).slice(0, 50)),
+                )
+              }
+            >
+              語音提問
+            </button>
+          )}
           <Submit busy={action.busy} disabled={!question.trim()}>
             提問 <MessageCircle size={17} />
           </Submit>
@@ -591,6 +608,7 @@ function ChatPanel({
 }
 export function Lesson({
   api,
+  session,
   course,
   video,
   initialSeek = 0,
@@ -598,6 +616,7 @@ export function Lesson({
   changeVideo,
 }: {
   api: Api;
+  session: Session;
   course: Course;
   video: Video;
   initialSeek?: number;
@@ -666,6 +685,14 @@ export function Lesson({
               }
             />
           </Card>
+          {video.source_kind === "local" && (
+            <OfflineDownload
+              api={api}
+              session={session}
+              course={course.id}
+              video={video.id}
+            />
+          )}
           <Card title="同步逐字稿">
             <Feedback error={transcript.error} busy={transcript.loading} />
             {segments.length === 0 && <Empty>尚無逐字稿</Empty>}

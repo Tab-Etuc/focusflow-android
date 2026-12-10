@@ -2,6 +2,7 @@ import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -29,6 +30,7 @@ from backend.youtube import YouTube
 from backend.lecture_youtube import router as lecture_youtube_router
 from backend.quiz import router as quiz_router
 from backend.public import router as public_router
+from backend.web_support import router as web_router
 from backend.offline import router as offline_router
 from backend.limits import RequestLimits
 
@@ -54,6 +56,8 @@ def create_app(settings: Settings | None = None):
 
     app = FastAPI(title="FocusFlow", lifespan=lifespan)
     app.add_middleware(RequestLimits)
+    # Capacitor's packaged assets use this fixed local HTTPS origin; bearer-only API.
+    app.add_middleware(CORSMiddleware, allow_origins=["https://localhost"], allow_methods=["GET","POST","PUT","PATCH","DELETE","OPTIONS"], allow_headers=["Authorization","Content-Type","Range","Accept"], expose_headers=["Content-Range","Accept-Ranges"])
     app.include_router(auth_router)
     app.include_router(session_router)
     app.include_router(profile_router)
@@ -73,6 +77,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(lecture_youtube_router)
     app.include_router(quiz_router)
     app.include_router(public_router)
+    app.include_router(web_router)
     app.include_router(offline_router)
 
     @app.exception_handler(RequestValidationError)

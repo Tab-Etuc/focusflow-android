@@ -1,0 +1,12 @@
+{
+  "appId": "tw.focusflow.shared",
+  "appName": "FocusFlow",
+  "webDir": "dist",
+  "server": {
+    "hostname": "localhost",
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

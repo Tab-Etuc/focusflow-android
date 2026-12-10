@@ -1,0 +1,779 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  BookOpen,
+  CheckCircle2,
+  ChevronRight,
+  Clapperboard,
+  MessageCircle,
+  PlayCircle,
+  Sparkles,
+  Target,
+} from "lucide-react";
+import {
+  Api,
+  Course,
+  Video,
+  Citation,
+  Message,
+  Quiz,
+  Grade,
+  Short,
+  label,
+  stamp,
+} from "./api";
+import {
+  Card,
+  Title,
+  Empty,
+  Feedback,
+  Pager,
+  Submit,
+  useAction,
+  useLoad,
+  formAction,
+} from "./ui";
+import { Media, type Seek } from "./media";
+
+type Transcript = Pick<Citation, "id" | "start_ms" | "end_ms" | "text">;
+export function CourseGrid({
+  api,
+  choose,
+}: {
+  api: Api;
+  choose: (course: Course) => void;
+}) {
+  return (
+    <Pager<Course>
+      api={api}
+      path="/courses"
+      empty="目前沒有已指派的課程"
+      render={(courses) => (
+        <div className="course-grid">
+          {courses.map((course, i) => (
+            <button
+              key={course.id}
+              className="course-tile"
+              onClick={() => choose(course)}
+            >
+              <div className={"course-cover cover-" + (i % 3)}>
+                <BookOpen size={42} strokeWidth={1.5} />
+                <span>COURSE / {String(i + 1).padStart(2, "0")}</span>
+              </div>
+              <div className="course-body">
+                <div className="row spread">
+                  <h2>{course.name}</h2>
+                  <ChevronRight size={19} />
+                </div>
+                <p>{course.description || "觀看教材、AI 問答與重點練習"}</p>
+                <small>{label(course.status)}</small>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+    />
+  );
+}
+export function StudentCourse({
+  api,
+  course,
+  back,
+  open,
+}: {
+  api: Api;
+  course: Course;
+  back: () => void;
+  open: (v: Video) => void;
+}) {
+  const progress = useLoad(
+    (signal) =>
+      api.json<{
+        total: number;
+        completed: number;
+        percent: number;
+        items: {
+          video_id: number;
+          watched_ms: number;
+          completed_at: number | null;
+        }[];
+      }>("/courses/" + course.id + "/progress", "GET", undefined, signal),
+    [api, course.id],
+  );
+  return (
+    <>
+      <Title
+        title={course.name}
+        subtitle={course.description || "依照自己的節奏學習"}
+        back={back}
+      />
+      <Card title="學習進度">
+        <Feedback error={progress.error} />
+        <div className="row spread">
+          <strong>{progress.data?.percent ?? 0}%</strong>
+          <span className="muted">
+            已完成 {progress.data?.completed ?? 0} / {progress.data?.total ?? 0}
+          </span>
+        </div>
+        <progress max={100} value={progress.data?.percent ?? 0} />
+      </Card>
+      <Card title="課程教材">
+        <Pager<Video>
+          api={api}
+          path={"/courses/" + course.id + "/videos"}
+          render={(videos) => (
+            <div className="stack">
+              {videos.map((video) => (
+                <button
+                  className="list-button"
+                  key={video.id}
+                  onClick={() => open(video)}
+                >
+                  <span className="feature-icon">
+                    <PlayCircle />
+                  </span>
+                  <div>
+                    <strong>{video.title}</strong>
+                    <p className="muted">
+                      {video.duration_ms
+                        ? stamp(video.duration_ms)
+                        : "課程影片"}{" "}
+                      ·{" "}
+                      {progress.data?.items.find((x) => x.video_id === video.id)
+                        ?.completed_at
+                        ? "已完成"
+                        : "開始學習"}
+                    </p>
+                  </div>
+                  <ChevronRight size={18} />
+                </button>
+              ))}
+            </div>
+          )}
+        />
+      </Card>
+    </>
+  );
+}
+
+function AnswerText({ text }: { text: string }) {
+  return (
+    <>
+      {text
+        .split(/(\*\*[^*]+\*\*)/g)
+        .map((part, i) =>
+          part.startsWith("**") && part.endsWith("**") ? (
+            <b key={i}>{part.slice(2, -2)}</b>
+          ) : (
+            part
+          ),
+        )}
+    </>
+  );
+}
+function Citations({
+  items,
+  choose,
+}: {
+  items: Citation[];
+  choose: (c: Citation) => void;
+}) {
+  return items.length > 0 ? (
+    <div className="citations">
+      <small>相關教材片段 · {items.length}</small>
+      {items.map((c) => (
+        <button className="citation" key={c.id} onClick={() => choose(c)}>
+          <PlayCircle size={18} />
+          <div>
+            <strong>
+              {c.title} · {stamp(c.start_ms)}
+            </strong>
+            <p>{c.text}</p>
+          </div>
+          <ChevronRight size={16} />
+        </button>
+      ))}
+    </div>
+  ) : null;
+}
+function QuizPanel({
+  api,
+  path,
+  choose,
+}: {
+  api: Api;
+  path: string;
+  choose: (c: Citation) => void;
+}) {
+  const [quiz, setQuiz] = useState<Quiz>(),
+    [answers, setAnswers] = useState<number[]>([]),
+    [grade, setGrade] = useState<Grade>();
+  const action = useAction();
+  return (
+    <Card title="AI 互動測驗" side={<Target size={21} />}>
+      <Feedback {...action} />
+      {!quiz ? (
+        <button
+          className="primary"
+          disabled={action.busy}
+          onClick={() =>
+            void action.run(async () => {
+              const result = await api.json<Quiz>(path + "/quiz", "POST");
+              setQuiz(result);
+              setAnswers(result.questions.map(() => -1));
+              setGrade(undefined);
+            })
+          }
+        >
+          產生三題練習
+        </button>
+      ) : (
+        <form
+          className="stack"
+          onSubmit={(e) =>
+            formAction(
+              e,
+              () =>
+                void action.run(async () =>
+                  setGrade(
+                    await api.json<Grade>(
+                      path + "/quiz/" + quiz.id + "/grade",
+                      "POST",
+                      { answers },
+                    ),
+                  ),
+                ),
+            )
+          }
+        >
+          {quiz.questions.map((q, i) => (
+            <fieldset key={i} className="quiz-question">
+              <legend>
+                {i + 1}. {q.question}
+              </legend>
+              {q.options.map((option, j) => (
+                <label
+                  key={j}
+                  className={"option " + (answers[i] === j ? "selected" : "")}
+                >
+                  <input
+                    type="radio"
+                    name={"question-" + i}
+                    checked={answers[i] === j}
+                    disabled={!!grade}
+                    onChange={() =>
+                      setAnswers((old) => old.map((v, k) => (k === i ? j : v)))
+                    }
+                  />
+                  <span>
+                    {String.fromCharCode(65 + j)}. {option}
+                  </span>
+                  {grade && grade.items[i].correct_index === j && (
+                    <CheckCircle2 size={17} />
+                  )}
+                </label>
+              ))}
+              {grade && (
+                <>
+                  <p
+                    className={
+                      grade.items[i].correct ? "success-text" : "danger-text"
+                    }
+                  >
+                    {grade.items[i].correct ? "答對了" : "再複習一下"} ·{" "}
+                    {grade.items[i].explanation}
+                  </p>
+                  <Citations items={grade.items[i].citations} choose={choose} />
+                </>
+              )}
+            </fieldset>
+          ))}
+          {grade ? (
+            <div className="grade">
+              <strong>
+                得分：{grade.score} / {grade.total}
+              </strong>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setGrade(undefined);
+                  setAnswers(quiz.questions.map(() => -1));
+                }}
+              >
+                再練習一次
+              </button>
+            </div>
+          ) : (
+            <Submit busy={action.busy} disabled={answers.some((a) => a < 0)}>
+              提交測驗
+            </Submit>
+          )}
+        </form>
+      )}
+    </Card>
+  );
+}
+function ChatPanel({
+  api,
+  root,
+  choose,
+}: {
+  api: Api;
+  root: string;
+  choose: (c: Citation) => void;
+}) {
+  const conversations = useLoad(
+    (signal) =>
+      api.list<{ id: number }>(
+        root + "/conversations",
+        undefined,
+        "after",
+        signal,
+      ),
+    [api, root],
+  );
+  const [selected, setSelected] = useState<number>(),
+    [question, setQuestion] = useState(""),
+    [preview, setPreview] = useState("");
+  const [submitted, setSubmitted] = useState(""),
+    [messages, setMessages] = useState<Message[]>([]);
+  const [loadError, setLoadError] = useState(""),
+    [loadingHistory, setLoadingHistory] = useState(false),
+    [hasOlder, setHasOlder] = useState(false);
+  const [messageCursor, setMessageCursor] = useState<number | undefined>();
+  const request = useRef<AbortController | null>(null);
+  const retry = useRef<{
+    question: string;
+    id: string;
+    conversation: number;
+  } | null>(null);
+  const action = useAction();
+  useEffect(() => {
+    if (selected === undefined && conversations.data?.items.length)
+      setSelected(conversations.data.items.at(-1)?.id);
+  }, [selected, conversations.data]);
+  useEffect(() => {
+    setMessages([]);
+    setMessageCursor(undefined);
+    setHasOlder(false);
+    setLoadError("");
+    if (!selected) return;
+    const controller = new AbortController();
+    setLoadingHistory(true);
+    api
+      .list<Message>(
+        root + "/conversations/" + selected + "/messages",
+        undefined,
+        "after",
+        controller.signal,
+      )
+      .then((page) => {
+        if (!controller.signal.aborted) {
+          setMessages((old) =>
+            [
+              ...page.items,
+              ...old.filter((m) => !page.items.some((x) => x.id === m.id)),
+            ].sort((a, b) => a.id - b.id),
+          );
+          setMessageCursor(
+            typeof page.next_cursor === "number" ? page.next_cursor : undefined,
+          );
+          setHasOlder(page.next_cursor != null);
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted)
+          setLoadError(String(err.message || err));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingHistory(false);
+      });
+    return () => controller.abort();
+  }, [api, root, selected]);
+  useEffect(() => () => request.current?.abort(), []);
+  const submit = () =>
+    void action.run(async () => {
+      const text = question.trim();
+      if (!text) return;
+      let id = selected;
+      if (!id) {
+        id = (await api.json<{ id: number }>(root + "/conversations", "POST"))
+          .id;
+        setSelected(id);
+        conversations.reload();
+      }
+      const pending = retry.current;
+      const requestId =
+        pending?.question === text && pending.conversation === id
+          ? pending.id
+          : crypto.randomUUID();
+      retry.current = { question: text, id: requestId, conversation: id };
+      setSubmitted(text);
+      setPreview("");
+      const controller = new AbortController();
+      request.current = controller;
+      try {
+        const message = await api.ask(
+          root + "/conversations/" + id + "/messages",
+          text,
+          requestId,
+          setPreview,
+          controller.signal,
+        );
+        setMessages((old) =>
+          [...old.filter((m) => m.id !== message.id), message].sort(
+            (a, b) => a.id - b.id,
+          ),
+        );
+        setQuestion("");
+        retry.current = null;
+      } finally {
+        setSubmitted("");
+        setPreview("");
+        request.current = null;
+      }
+    });
+  return (
+    <Card title="AI 助教" side={<Sparkles size={21} />} className="chat-card">
+      <div className="chat-intro">
+        <span className="feature-icon">
+          <Sparkles />
+        </span>
+        <p>依照課程教材回答，附上可跳轉的來源片段。</p>
+      </div>
+      <Feedback
+        error={conversations.error || loadError || action.error}
+        busy={loadingHistory}
+      />
+      <div className="row">
+        <select
+          aria-label="課程對話"
+          value={selected ?? ""}
+          disabled={action.busy}
+          onChange={(e) => setSelected(Number(e.target.value) || undefined)}
+        >
+          <option value="">新對話</option>
+          {conversations.data?.items.map((c) => (
+            <option key={c.id} value={c.id}>
+              對話 #{c.id}
+            </option>
+          ))}
+        </select>
+        <button
+          className="secondary"
+          disabled={action.busy}
+          onClick={() =>
+            void action.run(async () => {
+              setSelected(
+                (
+                  await api.json<{ id: number }>(
+                    root + "/conversations",
+                    "POST",
+                  )
+                ).id,
+              );
+              conversations.reload();
+            })
+          }
+        >
+          新對話
+        </button>
+      </div>
+      <div className="chat-history">
+        {!messages.length && !submitted && (
+          <Empty>試著問「LEFT JOIN 保留哪一張表？」</Empty>
+        )}
+        {messages.map((m) => (
+          <div key={m.id} className="chat-message">
+            <div className="question-bubble">
+              <small>你的問題</small>
+              <p>{m.question}</p>
+            </div>
+            <div className="answer">
+              <strong>
+                <Sparkles size={16} /> FocusFlow AI
+              </strong>
+              <p>
+                <AnswerText text={m.answer || label(m.status)} />
+                {m.error && " · " + m.error}
+              </p>
+              <Citations items={m.citations} choose={choose} />
+              {m.status === "failed" && m.attempt < 3 && (
+                <button
+                  className="secondary"
+                  disabled={action.busy}
+                  onClick={() =>
+                    void action.run(async () => {
+                      const next = await api.json<Message>(
+                        root +
+                          "/conversations/" +
+                          selected +
+                          "/messages/" +
+                          m.id +
+                          "/retry",
+                        "POST",
+                      );
+                      setMessages((old) =>
+                        old.map((item) => (item.id === m.id ? next : item)),
+                      );
+                    })
+                  }
+                >
+                  重新回答
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+        {submitted && (
+          <div className="chat-message">
+            <div className="question-bubble">
+              <small>你的問題</small>
+              <p>{submitted}</p>
+            </div>
+            <div className="answer">
+              <strong>FocusFlow AI</strong>
+              <p>{preview || "正在查找課程教材…"}</p>
+            </div>
+          </div>
+        )}
+      </div>
+      {hasOlder && (
+        <button
+          className="link"
+          disabled={action.busy}
+          onClick={() =>
+            void action.run(async () => {
+              const next = await api.list<Message>(
+                root + "/conversations/" + selected + "/messages",
+                messageCursor,
+              );
+              setMessages((old) =>
+                [
+                  ...old,
+                  ...next.items.filter((m) => !old.some((x) => x.id === m.id)),
+                ].sort((a, b) => a.id - b.id),
+              );
+              setHasOlder(next.next_cursor != null);
+              setMessageCursor(
+                typeof next.next_cursor === "number"
+                  ? next.next_cursor
+                  : undefined,
+              );
+            })
+          }
+        >
+          載入更多對話紀錄
+        </button>
+      )}
+      <form onSubmit={(e) => formAction(e, submit)} className="stack">
+        <label className="field">
+          <span>問題（最多 50 字）</span>
+          <textarea
+            aria-label="問題（最多 50 字）"
+            value={question}
+            maxLength={50}
+            onChange={(e) => setQuestion(e.target.value)}
+            required
+            disabled={action.busy}
+            placeholder="今天想問什麼？"
+          />
+        </label>
+        <div className="row spread">
+          <small className="muted">{question.length}/50</small>
+          <Submit busy={action.busy} disabled={!question.trim()}>
+            提問 <MessageCircle size={17} />
+          </Submit>
+        </div>
+      </form>
+    </Card>
+  );
+}
+export function Lesson({
+  api,
+  course,
+  video,
+  initialSeek = 0,
+  back,
+  changeVideo,
+}: {
+  api: Api;
+  course: Course;
+  video: Video;
+  initialSeek?: number;
+  back: () => void;
+  changeVideo: (video: Video, seconds: number) => void;
+}) {
+  const root = "/courses/" + course.id,
+    path = root + "/videos/" + video.id;
+  const [seek, setSeek] = useState<Seek>({ seconds: initialSeek, revision: 0 }),
+    [time, setTime] = useState(initialSeek);
+  const transcript = useLoad(
+    (signal) =>
+      api.list<Transcript>(path + "/transcript", undefined, "after", signal),
+    [api, path],
+  );
+  const [segments, setSegments] = useState<Transcript[]>([]),
+    [cursor, setCursor] = useState<number | string | null>();
+  const mediaAction = useAction();
+  useEffect(() => {
+    if (transcript.data) {
+      setSegments(transcript.data.items);
+      setCursor(transcript.data.next_cursor);
+    }
+  }, [transcript.data]);
+  useEffect(() => {
+    void api.json(path + "/opened", "POST").catch(() => {});
+  }, [api, path]);
+  const choose = (c: Citation) => {
+    if (c.video_id === video.id)
+      setSeek((old) => ({
+        seconds: c.start_ms / 1000,
+        revision: (old?.revision || 0) + 1,
+      }));
+    else
+      void mediaAction.run(async () =>
+        changeVideo(
+          await api.json<Video>(root + "/videos/" + c.video_id),
+          c.start_ms / 1000,
+        ),
+      );
+  };
+  return (
+    <>
+      <Title
+        title={video.title}
+        subtitle={course.name + " · 課程學習"}
+        back={back}
+      />
+      <Feedback error={mediaAction.error} />
+      <div className="lesson-layout">
+        <div className="stack">
+          <Card title="課程影片">
+            <Media
+              api={api}
+              path={path + "/media"}
+              youtube={video.youtube_id}
+              seek={seek}
+              onTime={setTime}
+              onProgress={(start, end) =>
+                void api
+                  .json(path + "/progress", "POST", {
+                    start_ms: start,
+                    end_ms: end,
+                  })
+                  .catch(() => {})
+              }
+            />
+          </Card>
+          <Card title="同步逐字稿">
+            <Feedback error={transcript.error} busy={transcript.loading} />
+            {segments.length === 0 && <Empty>尚無逐字稿</Empty>}
+            <div className="transcript">
+              {segments.map((segment) => (
+                <button
+                  key={segment.id}
+                  className={
+                    time * 1000 >= segment.start_ms &&
+                    time * 1000 < segment.end_ms
+                      ? "active"
+                      : ""
+                  }
+                  onClick={() =>
+                    setSeek((old) => ({
+                      seconds: segment.start_ms / 1000,
+                      revision: (old?.revision || 0) + 1,
+                    }))
+                  }
+                >
+                  <strong>{stamp(segment.start_ms)}</strong>
+                  <span>{segment.text}</span>
+                </button>
+              ))}
+            </div>
+            {cursor != null && (
+              <button
+                className="link"
+                onClick={() =>
+                  void mediaAction.run(async () => {
+                    const next = await api.list<Transcript>(
+                      path + "/transcript",
+                      cursor,
+                    );
+                    setSegments((old) => [
+                      ...old,
+                      ...next.items.filter(
+                        (s) => !old.some((x) => x.id === s.id),
+                      ),
+                    ]);
+                    setCursor(next.next_cursor);
+                  })
+                }
+                disabled={mediaAction.busy}
+              >
+                載入更多逐字稿
+              </button>
+            )}
+          </Card>
+          <QuizPanel api={api} path={path} choose={choose} />
+        </div>
+        <ChatPanel api={api} root={root} choose={choose} />
+      </div>
+    </>
+  );
+}
+
+export function ShortsWall({ api }: { api: Api }) {
+  return (
+    <>
+      <Title
+        title="短影音牆"
+        subtitle="把每個課堂觀念，變成隨時都能複習的精華短片"
+      />
+      <Pager<Short>
+        api={api}
+        path="/shorts"
+        parameter="cursor"
+        empty="目前沒有已發布的短影音"
+        render={(items) => <ShortPlayer api={api} items={items} />}
+      />
+    </>
+  );
+}
+function ShortPlayer({ api, items }: { api: Api; items: Short[] }) {
+  const [index, setIndex] = useState(0);
+  const item = items[Math.min(index, items.length - 1)];
+  return (
+    <Card className="short-card" title={item.title} side={<Clapperboard />}>
+      <p className="muted">{item.course_name}</p>
+      <Media
+        key={item.id}
+        api={api}
+        path={
+          "/courses/" + item.course_id + "/short-assets/" + item.id + "/media"
+        }
+        youtube={item.youtube_id}
+        vertical
+      />
+      <div className="row spread">
+        <button
+          className="secondary"
+          disabled={index <= 0}
+          onClick={() => setIndex((i) => i - 1)}
+        >
+          上一支
+        </button>
+        <span>
+          {Math.min(index + 1, items.length)} / {items.length}
+        </span>
+        <button
+          className="secondary"
+          disabled={index >= items.length - 1}
+          onClick={() => setIndex((i) => i + 1)}
+        >
+          下一支
+        </button>
+      </div>
+    </Card>
+  );
+}

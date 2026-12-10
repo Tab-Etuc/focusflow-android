@@ -8,6 +8,10 @@ Kotlin / Jetpack Compose / Media3；FastAPI / SQLite / FTS5；獨立 FFmpeg / fa
 
 教學短影音支援自動中文配音、字幕、配樂及影片渲染，並整合教師審核與學生短影音牆。設定與 30 秒展示錄影方式見 [自動短影音](docs/VIDEO.md)。
 
+## 網頁與 Android 共用版
+
+React + Vite + Capacitor 共用同一套畫面，FastAPI 在 `/app/` 提供網頁；跨平台 APK 由 `web/android` 打包。建置與操作見 [跨平台前端](docs/CROSS_PLATFORM.md)。
+
 ## 新環境重建
 
 完整 clone、依賴安裝、私有設定、正式資料與 APK 簽章遷移流程見 [新環境遷移指引](docs/MIGRATION.md)；[設定範例](docs/config.example) 隨 Git 取得。

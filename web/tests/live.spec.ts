@@ -1,0 +1,144 @@
+import { test, expect, type Page } from "@playwright/test";
+const password = process.env.FOCUSFLOW_UI_PASSWORD;
+test.skip(!password, "Use scripts.run_web_smoke for isolated live backend");
+
+async function login(page: Page, role: "student" | "teacher" | "admin") {
+  await page.goto("/app/");
+  if (role !== "student")
+    await page
+      .getByRole("button", {
+        name: role === "teacher" ? "教師" : "管理員",
+        exact: true,
+      })
+      .click();
+  await page.getByLabel("Email", { exact: true }).fill(role + "@example.test");
+  await page.getByLabel("密碼", { exact: true }).fill(password!);
+  await page.getByRole("button", { name: "登入", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "你好，UI " + role }),
+  ).toBeVisible();
+}
+test("desktop student: actual media, transcript, model answer, citation, grading and shorts", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  await login(page, "student");
+  await page
+    .getByRole("button", { name: "我的課程", exact: true })
+    .first()
+    .click();
+  await page.getByRole("button", { name: /Synthetic SQL/ }).click();
+  await page.getByRole("button", { name: /JOIN lesson/ }).click();
+  const video = page.locator("video");
+  await expect
+    .poll(() => video.evaluate((v) => (v as HTMLVideoElement).readyState), {
+      timeout: 30000,
+    })
+    .toBeGreaterThan(0);
+  await video.evaluate((v) => (v as HTMLVideoElement).play());
+  await expect
+    .poll(() => video.evaluate((v) => (v as HTMLVideoElement).currentTime))
+    .toBeGreaterThan(0);
+  await video.evaluate((v) => (v as HTMLVideoElement).pause());
+  await page.getByRole("button", { name: /00:02.*LEFT JOIN/ }).click();
+  await expect
+    .poll(() => video.evaluate((v) => (v as HTMLVideoElement).currentTime))
+    .toBeGreaterThanOrEqual(2);
+  await page
+    .getByLabel("問題（最多 50 字）")
+    .fill("LEFT JOIN keeps which table?");
+  await page.getByRole("button", { name: "提問", exact: true }).click();
+  const citation = page
+    .getByRole("button", { name: /JOIN lesson · 00:02/ })
+    .first();
+  await expect(citation).toBeVisible({ timeout: 150000 });
+  await citation.click();
+  await expect(page.locator(".answer")).toContainText("左表");
+  await page.getByRole("button", { name: "產生三題練習" }).click();
+  await expect(page.getByRole("radio")).toHaveCount(12);
+  for (let i = 0; i < 3; i++)
+    await page
+      .getByRole("radio")
+      .nth(i * 4)
+      .check();
+  await page.getByRole("button", { name: "提交測驗" }).click();
+  await expect(page.getByText("得分：3 / 3")).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({
+    path: "../data/releases/web-demo-lesson.png",
+    animations: "disabled",
+  });
+  await page.getByRole("button", { name: "短影音牆", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "SQL｜LEFT JOIN" }),
+  ).toBeVisible();
+  const short = page.locator("video");
+  await expect
+    .poll(() => short.evaluate((v) => (v as HTMLVideoElement).readyState), {
+      timeout: 30000,
+    })
+    .toBeGreaterThan(0);
+  await short.evaluate((v) => (v as HTMLVideoElement).play());
+  await expect
+    .poll(() => short.evaluate((v) => (v as HTMLVideoElement).currentTime))
+    .toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+test("teacher: approved script to real rendered video and publication", async ({
+  page,
+}) => {
+  await login(page, "teacher");
+  await page
+    .getByRole("button", { name: "課程管理", exact: true })
+    .first()
+    .click();
+  await page.getByRole("button", { name: /Synthetic SQL/ }).click();
+  await page.getByRole("button", { name: "AI 短影音", exact: true }).click();
+  await page.getByRole("button", { name: /第二支 SQL 教學/ }).click();
+  await page.getByLabel("已揭露 AI 輔助製作").check();
+  await page.getByLabel("同意將核准的腳本旁白送至語音服務").check();
+  await page.getByRole("button", { name: "AI 自動生成影片" }).click();
+  await expect(page.getByText("已加入影片生成佇列")).toBeVisible();
+  const asset = page
+    .getByTestId(/^asset-/)
+    .filter({ has: page.getByText("第二支 SQL 教學", { exact: true }) });
+  await expect(asset).toBeVisible({ timeout: 120000 });
+  await asset.getByRole("button", { name: "預覽影片" }).click();
+  await expect
+    .poll(
+      () =>
+        asset
+          .locator("video")
+          .evaluate((v) => (v as HTMLVideoElement).readyState),
+      { timeout: 30000 },
+    )
+    .toBeGreaterThan(0);
+  await asset.getByRole("button", { name: "核准發布" }).click();
+  await expect(asset).toContainText("已發布");
+});
+test("mobile responsive view and admin access use the same application", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await login(page, "admin");
+  await page.getByRole("button", { name: "選單", exact: true }).click();
+  await page.getByRole("button", { name: "帳號管理", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "帳號管理" })).toBeVisible();
+  await expect(page.getByText("student@example.test")).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(393);
+  await expect
+    .poll(() =>
+      page
+        .locator(".sidebar")
+        .evaluate((el) => el.getBoundingClientRect().right),
+    )
+    .toBeLessThanOrEqual(0);
+  await page.screenshot({
+    path: "../data/releases/web-demo-mobile.png",
+    animations: "disabled",
+    fullPage: true,
+  });
+});

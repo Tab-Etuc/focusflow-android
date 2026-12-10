@@ -13,6 +13,7 @@ from backend.courses import MANAGERS, record, require_course
 from backend.session import get_user, require_role
 from backend.short_scripts import enabled, lookup
 from backend.videos import _upload, storage_path
+from backend.web_support import get_media_user
 from backend.processing import ProcessingError
 from backend.worker import Transcriber
 
@@ -159,7 +160,7 @@ def prepare_local(course_id:int,asset_id:int,request:Request,user=Depends(requir
 
 
 @router.get("/courses/{course_id}/short-assets/{asset_id}/media")
-def local_media(course_id:int,asset_id:int,request:Request,user=Depends(get_user)):
+def local_media(course_id:int,asset_id:int,request:Request,user=Depends(get_media_user)):
     enabled()
     state=request.app.state
     with state.db.connect() as conn:

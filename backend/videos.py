@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from backend.courses import MANAGERS, record, require_course
 from backend.session import get_user, require_role
+from backend.web_support import get_media_user
 
 router = APIRouter(prefix="/courses/{course_id}", tags=["videos"])
 MAX_FILE = 500 * 1024**2
@@ -310,7 +311,7 @@ def video_detail(course_id: int, video_id: int, request: Request, user=Depends(g
 
 
 @router.get("/videos/{video_id}/media")
-def media(course_id: int, video_id: int, request: Request, user=Depends(get_user)):
+def media(course_id: int, video_id: int, request: Request, user=Depends(get_media_user)):
     with request.app.state.db.connect() as conn:
         row = require_video(conn, user, course_id, video_id)
         if row["source_kind"] != "local":

@@ -38,6 +38,7 @@ def main():
         "FOCUSFLOW_DATA_DIR":str(data),
         "FOCUSFLOW_PUBLIC_BASE_URL":args.public_url,
         "FOCUSFLOW_RELEASE_APK":str(releases/"focusflow.apk"),
+        "FOCUSFLOW_SHARED_APK":str(releases/"focusflow-shared.apk"),
         "FOCUSFLOW_WHISPER_MODEL":"small",
         "FOCUSFLOW_WHISPER_LANGUAGE":"zh",
         "FOCUSFLOW_WHISPER_DEVICE":"cpu",

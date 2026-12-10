@@ -13,6 +13,14 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS web_media_grants (
+    token_hash TEXT PRIMARY KEY,
+    session_hash TEXT NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS web_media_grants_session ON web_media_grants(session_hash,expires);
+CREATE INDEX IF NOT EXISTS web_media_grants_expiry ON web_media_grants(expires);
 CREATE TABLE IF NOT EXISTS login_failures (
     email TEXT PRIMARY KEY,
     count INTEGER NOT NULL,

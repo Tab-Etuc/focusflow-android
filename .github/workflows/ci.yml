@@ -31,3 +31,14 @@ jobs:
           log-accepted-android-sdk-licenses: 'false'
       - run: ./gradlew :app:assembleDebug :app:lintDebug --console=plain
         working-directory: android
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - run: npm run android:sync
+        working-directory: web
+      - run: ./gradlew :app:assembleDebug :app:lintDebug --console=plain
+        working-directory: web/android

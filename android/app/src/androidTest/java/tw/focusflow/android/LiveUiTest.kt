@@ -59,6 +59,72 @@ class LiveUiTest {
         }
     }
 
+    private fun captureDemoFrame(name:String, stage:String) {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val folder=requireNotNull(instrumentation.targetContext.getExternalFilesDir(null))
+        val path=java.io.File(folder,"focusflow-demo-$name-$stage.png")
+        val bitmap=requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+        try {
+            path.outputStream().use { stream ->
+                check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,stream))
+            }
+        } finally {bitmap.recycle()}
+    }
+
+    private fun recordDemo(name:String, action:()->Unit = {}) {
+        captureDemoFrame(name,"before")
+        if(args.getString("demo_stills")=="1") {
+            action()
+            captureDemoFrame(name,"after")
+            return
+        }
+        val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+        val path="/sdcard/focusflow-demo-$name.mp4"
+        automation.executeShellCommand("rm -f $path").close()
+        val recording=java.util.concurrent.FutureTask {
+            automation.executeShellCommand("screenrecord --size 540x1200 --bit-rate 3500000 --time-limit 8 $path").use { descriptor ->
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).readBytes()
+            }
+        }
+        Thread(recording,"focusflow-demo-recording").start()
+        try {
+            Thread.sleep(900)
+            action()
+        } finally {
+            recording.get(45,java.util.concurrent.TimeUnit.SECONDS)
+        }
+        captureDemoFrame(name,"after")
+    }
+
+    @Test fun recordFocusFlowDemo() {
+        login("student").use {
+            recordDemo("home")
+            tap("我的課程")
+            tap("Synthetic SQL")
+            await("JOIN lesson")
+            recordDemo("course") { tap("JOIN lesson"); await("同步逐字稿") }
+            input("問題（最多 50 字）","LEFT JOIN keeps which table?")
+            tap("提問")
+            await("JOIN lesson · 00:02",timeoutMs=150000)
+            recordDemo("qa") { tap("JOIN lesson · 00:02") }
+            tap("產生三題練習")
+            compose.waitUntil(150000) {
+                compose.onAllNodesWithTag("quiz-option-2-0").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("quiz-option-0-0").performScrollTo()
+            recordDemo("quiz") {
+                for(i in 0..2) compose.onNodeWithTag("quiz-option-$i-0").performScrollTo().performClick()
+                tap("提交測驗")
+                await("得分：",substring=true)
+            }
+            repeat(3) { tap("‹ 返回") }
+            tap("短影音牆")
+            await("SQL｜LEFT JOIN")
+            Thread.sleep(3000)
+            recordDemo("shorts") { Thread.sleep(2000) }
+        }
+    }
+
     @Test fun teacherCreatesCourseAndEnrolls() {
         login("teacher").use {
             tap("課程管理")

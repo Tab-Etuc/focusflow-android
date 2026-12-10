@@ -20,8 +20,13 @@ def main():
     phrase=os.environ["FOCUSFLOW_UI_PASSWORD"]
     settings.data_dir.mkdir(parents=True)
     path=settings.data_dir/"lesson.mp4"
-    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-nostdin","-v","error","-f","lavfi","-i",
-                    "testsrc2=size=640x360:rate=24:duration=20","-c:v","libx264","-preset","ultrafast","-crf","18","-pix_fmt","yuv420p","-y",str(path)],check=True,timeout=30)
+    demo_media=os.getenv("FOCUSFLOW_DEMO_MEDIA")
+    if demo_media:
+        import shutil
+        shutil.copyfile(demo_media,path)
+    else:
+        subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-nostdin","-v","error","-f","lavfi","-i",
+                        "testsrc2=size=640x360:rate=24:duration=20","-c:v","libx264","-preset","ultrafast","-crf","18","-pix_fmt","yuv420p","-y",str(path)],check=True,timeout=30)
     with TestClient(create_app(settings)) as client:
         def account(role):
             response=client.post("/auth/register",json={"name":"UI "+role,"email":role+"@example.test","password":phrase})
@@ -38,7 +43,9 @@ def main():
         client.post(root+"/enrollments",headers=teacher,json={"email":"student@example.test"}).raise_for_status()
         client.put(root+"/offline-policy",headers=teacher,json={"enabled":True}).raise_for_status()
         data=path.read_bytes()
-        assert 1024*1024 < len(data) < 8*1024*1024, "Offline fixture must exercise multiple encrypted chunks"
+        assert 0 < len(data) < 8*1024*1024
+        if not demo_media:
+            assert len(data)>1024*1024, "Offline fixture must exercise multiple encrypted chunks"
         response=client.post(root+"/uploads",headers=teacher,json={"filename":"lesson.mp4","size":len(data)})
         response.raise_for_status()
         upload=response.json()["id"]
@@ -53,12 +60,12 @@ def main():
         response=client.get(root+f"/videos/{video}",headers=student)
         response.raise_for_status()
         assert response.json()["status"]=="completed",response.json()
+        course_id=int(root.split("/")[-1])
         # Deterministic, source-supported cached quiz for UI grading coverage.
         # Set FOCUSFLOW_UI_LIVE_QUIZ=1 to test provider generation independently.
         if os.getenv("FOCUSFLOW_UI_LIVE_QUIZ") != "1":
             with client.app.state.db.transaction() as conn:
                 segment=conn.execute("SELECT id FROM segments WHERE video_id=?",(video,)).fetchone()[0]
-                course_id=int(root.split("/")[-1])
                 revision=conn.execute("SELECT revision FROM courses WHERE id=?",(course_id,)).fetchone()[0]
                 evidence=[segment]
                 questions=[
@@ -69,6 +76,32 @@ def main():
                 conn.execute("INSERT INTO quizzes(course_id,video_id,revision,status,content,updated_at) VALUES(?,?,?,'ready',?,?)",
                              (course_id,video,revision,json.dumps({"questions":questions},ensure_ascii=False),int(time.time())))
 
+        if demo_media:
+            from backend.short_render_jobs import process_render
+            from scripts.render_tutorial_sample import SCRIPT
+            with client.app.state.db.transaction() as conn:
+                revision=conn.execute("SELECT revision FROM courses WHERE id=?",(course_id,)).fetchone()[0]
+                owner=conn.execute("SELECT owner_id FROM courses WHERE id=?",(course_id,)).fetchone()[0]
+                segment=conn.execute("SELECT id FROM segments WHERE video_id=?",(video,)).fetchone()[0]
+                now=int(time.time())
+                script_id=conn.execute("INSERT INTO short_scripts(course_id,owner_id,topic,status,current_version,created_at) VALUES(?,?,?,'approved',1,?)",
+                                       (course_id,owner,SCRIPT["title"],now)).lastrowid
+                script={**SCRIPT,"scenes":[{**scene,"visual":"課程重點","cited_ids":[segment]} for scene in SCRIPT["scenes"]]}
+                evidence=[{"id":segment,"title":"JOIN lesson","start_ms":2000,
+                           "text":"LEFT JOIN 保留左表所有資料列，沒有配對的右表欄位填入 NULL。"}]
+                conn.execute("INSERT INTO short_versions(script_id,version,revision,evidence,content,feedback,actor_id,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                             (script_id,1,revision,json.dumps(evidence,ensure_ascii=False),json.dumps(script,ensure_ascii=False),"",owner,now))
+            client.post(root+f"/short-scripts/{script_id}/render",headers=teacher,
+                        json={"version":1,"ai_disclosed":True,"consent":True}).raise_for_status()
+            assert process_render(client.app.state.db,settings)
+            jobs=client.get(root+"/short-renders",headers=teacher).json()["items"]
+            assert jobs[0]["status"]=="completed",jobs
+            asset=root+f"/short-assets/{jobs[0]['asset_id']}"
+            client.post(asset+"/review",headers=teacher,json={"version":1,"decision":"approve"}).raise_for_status()
+            media=client.get(asset+"/media",headers=student)
+            media.raise_for_status()
+            Path(demo_media).write_bytes(media.content)
+            assert client.get("/shorts",headers=student).json()["items"]
     path.unlink()
     print("Synthetic accounts, video and live embeddings ready.")
 

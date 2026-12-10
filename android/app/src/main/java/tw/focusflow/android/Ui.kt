@@ -33,7 +33,7 @@ import org.json.JSONObject
 val Teal=Color(0xFF246B58)
 val Ink=Color(0xFF20372D)
 val roleNames=mapOf("student" to "學生","teacher" to "教師","admin" to "管理員")
-val stateNames=mapOf("draft" to "草稿","published" to "已發布","archived" to "已封存","completed" to "已完成","queued" to "等待處理","processing" to "處理中","partial" to "部分成功","failed" to "失敗","approved" to "已核准","abandoned" to "已放棄","uploaded" to "已上傳","uploading" to "上傳中","upload_failed" to "上傳失敗","upload_unknown" to "上傳結果不明","rejected" to "已退回","open" to "待處理","resolved" to "已解決","closed" to "已關閉")
+val stateNames=mapOf("draft" to "草稿","published" to "已發布","archived" to "已封存","completed" to "已完成","queued" to "等待處理","pending" to "等待生成","rendering" to "影片生成中","processing" to "處理中","partial" to "部分成功","failed" to "失敗","approved" to "已核准","abandoned" to "已放棄","uploaded" to "已上傳","uploading" to "上傳中","upload_failed" to "上傳失敗","upload_unknown" to "上傳結果不明","rejected" to "已退回","open" to "待處理","resolved" to "已解決","closed" to "已關閉")
 fun statusName(status:String)=stateNames[status] ?: status
 
 class Operation(private val scope: CoroutineScope) {

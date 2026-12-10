@@ -24,6 +24,7 @@ from backend.mail import Mailer
 from backend.line import LineClient,router as line_router
 from backend.short_scripts import router as short_scripts_router
 from backend.short_assets import router as short_assets_router
+from backend.short_render_jobs import router as short_render_router
 from backend.youtube import YouTube
 from backend.lecture_youtube import router as lecture_youtube_router
 from backend.quiz import router as quiz_router
@@ -68,6 +69,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(line_router)
     app.include_router(short_scripts_router)
     app.include_router(short_assets_router)
+    app.include_router(short_render_router)
     app.include_router(lecture_youtube_router)
     app.include_router(quiz_router)
     app.include_router(public_router)

@@ -105,7 +105,7 @@ fun Course(api:Api,role:String,id:Long,go:(Destination)->Unit) {
                     FlowFeature("修課名單","新增、匯入及撤銷學生",FlowGlyph.USERS,Destination("roster",id)),
                     FlowFeature("影片管理","上傳、字幕及批次",FlowGlyph.PLAY,Destination("videos",id)),
                     FlowFeature("AI 短影音腳本","主題、證據及審核",FlowGlyph.SPARK,Destination("scripts",id)),
-                    FlowFeature("短影音成品","上傳、預覽及發布",FlowGlyph.CHECK,Destination("assets",id))
+                    FlowFeature("短影音成品","AI 生成、預覽及發布",FlowGlyph.CHECK,Destination("assets",id))
                 ),go)
                 CourseEditor(api,course,refresh)
                 OfflinePolicyPanel(api,id)

@@ -132,6 +132,7 @@ def process_one(db, settings, ai, transcriber):
 
 def main():
     from backend.short_assets import maintain_youtube
+    from backend.short_render_jobs import process_render
     from backend.youtube import YouTube
     parser = argparse.ArgumentParser()
     parser.add_argument("--once",action="store_true")
@@ -146,7 +147,8 @@ def main():
             recover_stale(db)
             cleanup_media(db,settings.data_dir)
             maintain_youtube(db,youtube)
-            worked = process_one(db,settings,ai,transcriber)
+            rendered = process_render(db,settings)
+            worked = process_one(db,settings,ai,transcriber) or rendered
             if args.once:
                 break
             if not worked:

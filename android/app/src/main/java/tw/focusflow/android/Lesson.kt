@@ -74,15 +74,16 @@ fun TrackPlayback(api:Api,course:Long,video:Long,sample:Playback,enabled:Boolean
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-fun NativeVideo(api:Api,course:Long,video:Long,seek:Seek,onPlayback:(Playback)->Unit) {
+fun NativeVideo(api:Api,course:Long,video:Long,seek:Seek,short:Boolean=false,onPlayback:(Playback)->Unit) {
     val context=LocalContext.current
     val lifecycle=LocalLifecycleOwner.current.lifecycle
-    val player=remember(video,api.base,api.credential) {
+    val player=remember(course,video,short,api.base,api.credential) {
         val factory=DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(false)
             .setDefaultRequestProperties(api.credential?.let{mapOf("Authorization" to "Bearer $it")} ?: emptyMap())
         ExoPlayer.Builder(context).build().apply {
-            setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(api.base+"/courses/$course/videos/$video/media")))
+            setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(api.base+"/courses/$course/"+(if(short) "short-assets" else "videos")+"/$video/media")))
             prepare()
+            playWhenReady=short
         }
     }
     DisposableEffect(player,lifecycle) {
@@ -96,8 +97,8 @@ fun NativeVideo(api:Api,course:Long,video:Long,seek:Seek,onPlayback:(Playback)->
     LaunchedEffect(player) {
         while(true) { onPlayback(Playback(player.currentPosition.coerceAtLeast(0),player.isPlaying));delay(400) }
     }
-    AndroidView(factory={PlayerView(it).apply {this.player=player;keepScreenOn=true}},modifier=Modifier.fillMaxWidth().height(220.dp))
-    LinkButton("子母畫面") {
+    AndroidView(factory={PlayerView(it).apply {this.player=player;keepScreenOn=true}},modifier=Modifier.fillMaxWidth().height(if(short) 430.dp else 220.dp))
+    if(!short) LinkButton("子母畫面") {
         (context as? ComponentActivity)?.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16,9)).build())
     }
 }

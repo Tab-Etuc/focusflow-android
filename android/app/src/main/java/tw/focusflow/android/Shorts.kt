@@ -93,27 +93,53 @@ fun Assets(api:Api,course:Long) {
     var file by remember {mutableStateOf<Uri?>(null)}
     var disclose by remember {mutableStateOf(false)}
     var consent by remember {mutableStateOf(false)}
+    var voiceConsent by remember {mutableStateOf(false)}
     var changed by remember {mutableIntStateOf(0)}
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){file=it}
     Page {
-        Heading("短影音成品","上傳完成後，審核通過才會出現在學生短影音牆")
+        Heading("短影音成品","AI 自動製作或上傳影片，審核通過後發布至學生短影音牆")
         Remote("approved",{api.json(root+"/short-scripts").items().filter{it.string("status")=="approved"}}){scripts,refresh->
-            Section("上傳成品") {
+            val selected=scripts.firstOrNull{it.optLong("id").toString()==scriptId}
+            Section("影片製作") {
                 Choice("已核准腳本",scriptId,scripts.associate{it.optLong("id").toString() to it.string("topic")}){scriptId=it}
-                Field("成品標題",title,{title=it})
-                Action(if(file==null)"選擇 MP4" else "已選擇 MP4",!op.busy){picker.launch(arrayOf("video/mp4"))}
                 CheckOption("已揭露 AI 輔助製作",disclose){disclose=it}
-                CheckOption("同意上傳及發布至 YouTube",consent){consent=it}
-                Action("建立成品",!op.busy && file!=null && scriptId.isNotBlank() && title.isNotBlank() && disclose && consent){op.run("成品已建立"){
-                    val selected=scripts.first{it.optLong("id").toString()==scriptId}
-                    val upload=api.upload(context,course,file!!)
-                    api.json(root+"/short-scripts/$scriptId/assets","POST",obj("version" to selected.optInt("current_version"),"title" to title,"upload_id" to upload,"ai_disclosed" to true,"consent" to true))
-                    file=null;title="";changed++
+                CheckOption("同意將核准的腳本旁白送至語音服務",voiceConsent){voiceConsent=it}
+                Action("AI 自動生成影片",!op.busy && selected!=null && disclose && voiceConsent){op.run("已加入影片生成佇列"){
+                    api.json(root+"/short-scripts/$scriptId/render","POST",obj("version" to requireNotNull(selected).optInt("current_version"),"ai_disclosed" to true,"consent" to true))
+                    changed++
                 }}
+                Text("系統會自動產生中文配音、字幕、配樂及直式影片；完成後可預覽及核准發布。",style=MaterialTheme.typography.bodySmall)
                 OperationStatus(op);LinkButton("更新核准腳本",refresh)
             }
+            Section("手動上傳成品") {
+                Field("成品標題",title,{title=it})
+                Action(if(file==null)"選擇 MP4" else "已選擇 MP4",!op.busy){picker.launch(arrayOf("video/mp4"))}
+                CheckOption("同意上傳及發布教學影片",consent){consent=it}
+                Action("建立成品",!op.busy && file!=null && selected!=null && title.isNotBlank() && disclose && consent){op.run("成品已建立"){
+                    val approved=requireNotNull(selected)
+                    val upload=api.upload(context,course,file!!)
+                    api.json(root+"/short-scripts/$scriptId/assets","POST",obj("version" to approved.optInt("current_version"),"title" to title,"upload_id" to upload,"ai_disclosed" to true,"consent" to true))
+                    file=null;title="";changed++
+                }}
+            }
         }
-        Remote(changed,{api.json(root+"/short-assets").items()}){assets,refresh->
+        Remote(changed,{api.json(root+"/short-assets")}){result,refresh->
+            val jobs=result.items("renders")
+            val assets=result.items()
+            val active=jobs.any{it.string("status") in listOf("pending","rendering")}
+            LaunchedEffect(active) {
+                while(active) {
+                    kotlinx.coroutines.delay(5000)
+                    refresh()
+                }
+            }
+            if(jobs.isNotEmpty()) Section("影片生成進度") {
+                jobs.forEach{job->
+                    Text(job.string("topic"),style=MaterialTheme.typography.titleMedium)
+                    Text(statusName(job.string("status")))
+                    if(job.string("status")=="failed") Text("生成失敗："+job.string("error")+"。可重新選擇腳本生成。")
+                }
+            }
             if(assets.isEmpty()) Empty()
             assets.forEach{asset->AssetCard(api,course,asset,refresh)}
             LinkButton("更新成品",refresh)
@@ -131,10 +157,14 @@ fun AssetCard(api:Api,course:Long,asset:JSONObject,refresh:()->Unit) {
         val status=asset.string("status")
         Text(statusName(status));if(asset.string("error").isNotBlank()) Text(asset.string("error"))
         if(status=="upload_unknown") Text("上傳結果不確定，請先至 YouTube Studio 查核，避免重複上傳。")
+        if(status=="queued") Action("使用伺服器播放並送審",!op.busy){op.run{api.json(root+"/prepare-local","POST");refresh()}}
         if(status in listOf("queued","upload_failed")) Action("上傳至 YouTube（不公開）",!op.busy){op.run{api.json(root+"/upload","POST");refresh()}}
-        if(asset.string("youtube_id").isNotBlank()) {
+        if(status in listOf("uploaded","published")) {
             LinkButton(if(preview)"關閉預覽" else "預覽影片"){preview=!preview}
-            if(preview) YoutubeVideo(api,asset.string("youtube_id"),vertical=true)
+            if(preview) {
+                if(asset.string("youtube_id").isNotBlank()) YoutubeVideo(api,asset.string("youtube_id"),vertical=true)
+                else NativeVideo(api,course,asset.getLong("id"),Seek(0,0),short=true){}
+            }
         }
         if(status=="uploaded") {
             val version=asset.optInt("review_version")
@@ -159,7 +189,8 @@ fun Shorts(api:Api) {
                 key(item.optLong("id")) {
                     Section(item.string("title")) {
                         Text(item.string("course_name"))
-                        YoutubeVideo(api,item.string("youtube_id"),vertical=true)
+                        if(item.string("youtube_id").isNotBlank()) YoutubeVideo(api,item.string("youtube_id"),vertical=true)
+                        else NativeVideo(api,item.getLong("course_id"),item.getLong("id"),Seek(0,0),short=true){}
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
                             TextButton(onClick={index--},enabled=index>0){Text("上一支")}
                             Text("${index+1} / ${rows.size}",Modifier.padding(top=12.dp))

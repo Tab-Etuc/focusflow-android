@@ -31,6 +31,17 @@ def test_render_video(tmp_path):
         assert abs(video.duration / 1e6 - 1.5) < .15
         assert len(list(video.decode(video=0))) == 45
 
+    screen_path = tmp_path / "screen.mp4"
+    with pytest.raises(RenderError, match="invalid_video_plan"):
+        render([Beat("SQL", "字幕", seconds=1.5)], screen_path,
+               size=(1920, 1080), screen=True, voice_provider=test_voice)
+    assert render([Beat("操作展示", "教材操作。", path, 1.5)], screen_path,
+                  size=(1920, 1080), screen=True, voice_provider=test_voice) == 1500
+    with av.open(str(screen_path)) as video:
+        assert (video.streams.video[0].width, video.streams.video[0].height) == (1920, 1080)
+        assert video.streams.audio[0].codec_context.name == "aac"
+        assert len(list(video.decode(video=0))) == 45
+
 
 def test_render_job_permission_retry_and_publish(client):
     teacher, student, course, root, script = approved(client)

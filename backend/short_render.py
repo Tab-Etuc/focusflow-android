@@ -19,6 +19,7 @@ FPS = 30
 RATE = 24000
 MAX_SECONDS = 90
 PALETTE = ("#087E83", "#6456C5", "#C47732", "#176CA7")
+SCREEN_BOX = (120, 92, 1680, 900)
 
 
 class RenderError(RuntimeError):
@@ -232,8 +233,23 @@ def background(width, height):
     return Image.fromarray(rgb, "RGB")
 
 
-def card(beat, index, total, size, title):
+def card(beat, index, total, size, title, *, screen=False):
     width, height = size
+    if screen:
+        image = Image.new("RGB", size, "#102E29")
+        draw = ImageDraw.Draw(image)
+        x, y, w, h = SCREEN_BOX
+        draw.text((x, 23), "FocusFlow", font=font(43), fill="#D4F3E3")
+        draw.text((x + 255, 25), beat.title, font=font(38), fill="#FFFFFF")
+        draw.text((width - x - 125, 30), f"{index + 1:02d} / {total:02d}", font=font(28), fill="#A8D6C0")
+        draw.rounded_rectangle((x - 3, y - 3, x + w + 3, y + h + 3), 13, fill="#325849")
+        if beat.clip.suffix.lower() in {".png", ".jpg", ".jpeg"}:
+            with Image.open(beat.clip) as source:
+                shot = source.convert("RGB")
+                shot.thumbnail((w, h), Image.Resampling.LANCZOS)
+                image.paste(shot, (x + (w - shot.width) // 2, y + (h - shot.height) // 2))
+        draw_text(draw, (x, 1009), beat.narration, w, 36, "#FFFFFF", max_lines=1)
+        return image
     wide = width > height
     image = background(width, height).copy()
     draw = ImageDraw.Draw(image)
@@ -294,9 +310,10 @@ def card(beat, index, total, size, title):
     return image
 
 
-def render(beats, output: Path, *, size=(1080, 1920), title="課程精華", voice_provider=None):
+def render(beats, output: Path, *, size=(1080, 1920), title="課程精華", voice_provider=None, screen=False):
     """Render segmented narration with synchronized captions and optional real app clips."""
-    if not beats or size not in ((1080, 1920), (1920, 1080)):
+    if (not beats or size not in ((1080, 1920), (1920, 1080))
+            or (screen and (size != (1920, 1080) or any(beat.clip is None for beat in beats)))):
         raise RenderError("invalid_video_plan")
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -312,14 +329,16 @@ def render(beats, output: Path, *, size=(1080, 1920), title="課程精華", voic
         for i, (beat, frames) in enumerate(zip(beats, frame_counts, strict=True)):
             duration = frames / FPS
             png = folder / f"card-{i}.png"
-            card(beat, i, len(beats), size, title).save(png)
+            card(beat, i, len(beats), size, title, screen=screen).save(png)
             target = folder / f"scene-{i}.mp4"
             fade = f"fade=t=in:st=0:d=0.12:color=0xf7fafc,fade=t=out:st={max(0, duration-.12):.4f}:d=0.12:color=0xf7fafc"
             if beat.clip is not None and beat.clip.suffix.lower() not in {".png", ".jpg", ".jpeg"}:
-                # Letterbox real footage inside the phone frame; repeat the final frame when short.
+                # Letterbox real footage; repeat the final frame when short.
+                x, y, w, h = SCREEN_BOX if screen else (1311, 102, 448, 876)
+                fill = "0x102e29" if screen else "0xf1f6f6"
                 ffmpeg("-loop", "1", "-framerate", FPS, "-i", png, "-i", beat.clip,
                        "-filter_complex",
-                       f"[1:v]fps={FPS},scale=448:876:force_original_aspect_ratio=decrease,pad=448:876:(ow-iw)/2:(oh-ih)/2:color=0xf1f6f6,tpad=stop_mode=clone:stop_duration={duration}[phone];[0:v][phone]overlay=1311:102,{fade}[v]",
+                       f"[1:v]fps={FPS},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={fill},setsar=1,tpad=stop_mode=clone:stop_duration={duration}[capture];[0:v][capture]overlay={x}:{y},{fade}[v]",
                        "-map", "[v]", "-an", "-frames:v", frames, "-c:v", "libx264", "-threads", "3",
                        "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", target)
             else:

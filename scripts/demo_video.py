@@ -1,12 +1,13 @@
-"""Record actual FocusFlow Android operation and compose a 30-second demo."""
+"""Automatically record the single FocusFlow web/APK interface and render a 30-second demo."""
 from pathlib import Path
 import argparse
 import os
 import subprocess
 import sys
 
-from backend.short_render import Beat, ffmpeg, render, tutorial_beats
-from scripts.render_tutorial_sample import SCRIPT
+import av
+
+from backend.short_render import Beat, ffmpeg, render
 
 SCENES = (
     ("home", "讓學習更有效率", "FocusFlow，讓每一堂課，都成為自己的學習助手。"),
@@ -19,41 +20,34 @@ SCENES = (
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--recordings", type=Path, help="Reuse verified recordings from a previous run")
-    parser.add_argument("--stills", action="store_true", help="Capture real before/after Android frames for hosts without hardware video acceleration")
+    parser.add_argument("--recordings", type=Path, help="Reuse verified browser recordings")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     release = root / "data/releases"
     release.mkdir(parents=True, exist_ok=True)
-    tutorial = release / "focusflow-tutorial.mp4"
-    if not tutorial.is_file():
-        render(tutorial_beats(SCRIPT), tutorial, title=SCRIPT["title"])
-    clips = (args.recordings or release / ("demo-stills" if args.stills else "demo-recordings")).resolve()
+    clips = (args.recordings or release / "demo-web").resolve()
     if not args.recordings:
-        env = {**os.environ, "FOCUSFLOW_DEMO_MEDIA": str(tutorial),
-               "FOCUSFLOW_DEMO_OUTPUT": str(clips),
-               "FOCUSFLOW_DEMO_STILLS": "1" if args.stills else "0",
-               "FOCUSFLOW_UI_LIVE_QUIZ": "0",
-               "FOCUSFLOW_UI_TEST": "tw.focusflow.android.LiveUiTest#recordFocusFlowDemo"}
-        subprocess.run([sys.executable, "-m", "scripts.run_android_smoke"], cwd=root, env=env, check=True, timeout=1200)
-    import av
-    from PIL import Image
-    for name, _, _ in SCENES:
+        env = {**os.environ, "FOCUSFLOW_DEMO_OUTPUT": str(clips)}
+        subprocess.run([sys.executable, "-m", "scripts.run_web_smoke"],
+                       cwd=root, env=env, check=True, timeout=900)
+    beats = []
+    for name, title, narration in SCENES:
+        recording = clips / f"{name}.webm"
         target = clips / f"{name}.mp4"
-        if args.stills:
-            before, after = (clips / f"{name}-{stage}.png" for stage in ("before", "after"))
-            for screenshot in (before, after):
-                with Image.open(screenshot) as frame:
-                    frame.verify()
-            ffmpeg("-loop", "1", "-framerate", 30, "-i", before, "-loop", "1", "-framerate", 30, "-i", after,
-                   "-filter_complex", "[0:v]scale=540:1200,setsar=1,trim=duration=3,setpts=PTS-STARTPTS[a];[1:v]scale=540:1200,setsar=1,trim=duration=3,setpts=PTS-STARTPTS[b];[a][b]concat=n=2:v=1:a=0[v]",
-                   "-map", "[v]", "-t", 6, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", target)
-        with av.open(str(target)) as media:
-            if not media.streams.video or media.duration is None or media.duration < 4_000_000:
-                raise RuntimeError(f"Recording invalid: {name}; use --stills on a software emulator")
-    beats = [Beat(title, text, clips / f"{name}.mp4", 6) for name, title, text in SCENES]
+        with av.open(str(recording)) as media:
+            if not media.streams.video or media.duration is None or media.duration < 1_000_000:
+                raise RuntimeError(f"Recording too short: {name}")
+            seconds = media.duration / 1e6
+        # Show the verified result and retain the preceding real interaction.
+        # Long waits are trimmed instead of occupying the presentation.
+        start = max(0, seconds - 6)
+        ffmpeg("-ss", f"{start:.3f}", "-i", recording, "-an", "-t", "6",
+               "-vf", "fps=30,scale=414:808,setsar=1,tpad=stop_mode=clone:stop_duration=6",
+               "-c:v", "libx264", "-threads", "2", "-pix_fmt", "yuv420p",
+               "-preset", "veryfast", target)
+        beats.append(Beat(title, narration, target, 6))
     output = release / "focusflow-demo-30s.mp4"
-    duration = render(beats, output, size=(1920,1080), title="FocusFlow")
+    duration = render(beats, output, size=(1920, 1080), title="FocusFlow")
     assert duration == 30_000
     print(f"{output} ({duration} ms)")
 

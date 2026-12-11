@@ -1,4 +1,4 @@
-"""Populate a new isolated database for the Android UI smoke test."""
+"""Populate an isolated database for live client acceptance tests."""
 import json
 import os
 import time
@@ -26,7 +26,7 @@ def main():
         shutil.copyfile(demo_media,path)
     else:
         subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-nostdin","-v","error","-f","lavfi","-i",
-                        "testsrc2=size=640x360:rate=24:duration=20","-c:v","libx264","-preset","ultrafast","-crf","18","-pix_fmt","yuv420p","-y",str(path)],check=True,timeout=30)
+                        "testsrc2=size=640x360:rate=24:duration=20","-c:v","libx264","-threads","2","-preset","ultrafast","-crf","18","-pix_fmt","yuv420p","-y",str(path)],check=True,timeout=30)
     with TestClient(create_app(settings)) as client:
         def account(role):
             response=client.post("/auth/register",json={"name":"UI "+role,"email":role+"@example.test","password":phrase})
@@ -56,7 +56,15 @@ def main():
         client.put(root+f"/videos/{video}/captions",headers=teacher,
                    json={"content":"WEBVTT\n\n00:00:02.000 --> 00:00:15.000\nLEFT JOIN 保留左表所有資料列，沒有配對的右表欄位填入 NULL。\n",
                          "duration_ms":20000}).raise_for_status()
-        assert process_one(client.app.state.db,settings,client.app.state.ai,Transcriber())
+        if os.getenv("FOCUSFLOW_NATIVE_SMOKE") == "1":
+            # Device-only smoke: a known processed synthetic fixture. No AI claims or credentials.
+            with client.app.state.db.transaction() as conn:
+                conn.execute("UPDATE videos SET status='completed',attempt=1,duration_ms=20000 WHERE id=?", (video,))
+                text = "LEFT JOIN 保留左表所有資料列。"
+                conn.execute("INSERT INTO segments(video_id,start_ms,end_ms,text,terms,vector,model,dimension) VALUES(?,?,?,?,?,?,?,?)",
+                             (video,2000,15000,text,"LEFT JOIN",bytes((0,0,128,63)),"fixture",1))
+        else:
+            assert process_one(client.app.state.db,settings,client.app.state.ai,Transcriber())
         response=client.get(root+f"/videos/{video}",headers=student)
         response.raise_for_status()
         assert response.json()["status"]=="completed",response.json()
@@ -77,7 +85,6 @@ def main():
                              (course_id,video,revision,json.dumps({"questions":questions},ensure_ascii=False),int(time.time())))
 
         if demo_media:
-            from backend.short_render_jobs import process_render
             from scripts.render_tutorial_sample import SCRIPT
             with client.app.state.db.transaction() as conn:
                 revision=conn.execute("SELECT revision FROM courses WHERE id=?",(course_id,)).fetchone()[0]
@@ -91,16 +98,22 @@ def main():
                            "text":"LEFT JOIN 保留左表所有資料列，沒有配對的右表欄位填入 NULL。"}]
                 conn.execute("INSERT INTO short_versions(script_id,version,revision,evidence,content,feedback,actor_id,created_at) VALUES(?,?,?,?,?,?,?,?)",
                              (script_id,1,revision,json.dumps(evidence,ensure_ascii=False),json.dumps(script,ensure_ascii=False),"",owner,now))
-            client.post(root+f"/short-scripts/{script_id}/render",headers=teacher,
-                        json={"version":1,"ai_disclosed":True,"consent":True}).raise_for_status()
-            assert process_render(client.app.state.db,settings)
-            jobs=client.get(root+"/short-renders",headers=teacher).json()["items"]
-            assert jobs[0]["status"]=="completed",jobs
-            asset=root+f"/short-assets/{jobs[0]['asset_id']}"
-            client.post(asset+"/review",headers=teacher,json={"version":1,"decision":"approve"}).raise_for_status()
+            # Seed the known rendered tutorial through the actual upload and approval APIs.
+            # The teacher acceptance test independently generates a new MP4 with real TTS.
+            response=client.post(root+"/uploads",headers=teacher,json={"filename":"short.mp4","size":len(data)})
+            response.raise_for_status()
+            short_upload=response.json()["id"]
+            client.put(root+f"/uploads/{short_upload}/chunks?offset=0",headers=teacher,content=data).raise_for_status()
+            response=client.post(root+f"/short-scripts/{script_id}/assets",headers=teacher,
+                                 json={"version":1,"title":SCRIPT["title"],"upload_id":short_upload,"ai_disclosed":True,"consent":True})
+            response.raise_for_status()
+            asset=root+f"/short-assets/{response.json()['id']}"
+            prepared=client.post(asset+"/prepare-local",headers=teacher)
+            prepared.raise_for_status()
+            client.post(asset+"/review",headers=teacher,json={"version":prepared.json()["review_version"],"decision":"approve"}).raise_for_status()
             media=client.get(asset+"/media",headers=student)
             media.raise_for_status()
-            Path(demo_media).write_bytes(media.content)
+            assert media.content==data
             assert client.get("/shorts",headers=student).json()["items"]
     path.unlink()
     print("Synthetic accounts, video and live embeddings ready.")

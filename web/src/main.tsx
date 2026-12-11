@@ -251,8 +251,8 @@ function Login({
             同一個 FocusFlow 帳號可在網頁與 Android App 使用。
           </p>
           {!isNative && (
-            <a className="link" href="/download-shared.apk">
-              下載跨平台 Android APK
+            <a className="link" href="/download.apk">
+              下載 Android APK
             </a>
           )}
         </div>

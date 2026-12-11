@@ -3,14 +3,18 @@ apply plugin: 'com.android.application'
 android {
     namespace "tw.focusflow.shared"
     compileSdk rootProject.ext.compileSdkVersion
-    // Share the established FocusFlow icon with the retained native client.
-    sourceSets.main.res.srcDir '../../../android/app/src/main/res'
+    // Only the isolated instrumentation build may trust its temporary test CA.
+    def smokeResources = providers.gradleProperty("smokeResources").orNull
+    if (smokeResources != null) {
+        sourceSets.debug.manifest.srcFile "${smokeResources}/AndroidManifest.xml"
+        sourceSets.debug.res.srcDir "${smokeResources}/res"
+    }
     defaultConfig {
         applicationId "tw.focusflow.shared"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode providers.gradleProperty("releaseCode").map { it.toInteger() }.getOrElse(1000001)
+        versionName providers.gradleProperty("releaseName").getOrElse("1.0.1")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

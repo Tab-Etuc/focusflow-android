@@ -119,7 +119,8 @@ def ffmpeg(*args, timeout=90):
     import imageio_ffmpeg
     try:
         subprocess.run(
-            [imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *map(str, args)],
+            [imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-hide_banner", "-loglevel", "error",
+             "-filter_threads", "2", "-filter_complex_threads", "2", "-y", *map(str, args)],
             check=True, timeout=timeout, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
     except (OSError, subprocess.SubprocessError):
@@ -317,7 +318,7 @@ def render(beats, output: Path, *, size=(1080, 1920), title="課程精華", voic
             if beat.clip is not None and beat.clip.suffix.lower() not in {".png", ".jpg", ".jpeg"}:
                 # Letterbox real footage inside the phone frame; repeat the final frame when short.
                 ffmpeg("-loop", "1", "-framerate", FPS, "-i", png, "-i", beat.clip,
-                       "-filter_complex_threads", "2", "-filter_complex",
+                       "-filter_complex",
                        f"[1:v]fps={FPS},scale=448:876:force_original_aspect_ratio=decrease,pad=448:876:(ow-iw)/2:(oh-ih)/2:color=0xf1f6f6,tpad=stop_mode=clone:stop_duration={duration}[phone];[0:v][phone]overlay=1311:102,{fade}[v]",
                        "-map", "[v]", "-an", "-frames:v", frames, "-c:v", "libx264", "-threads", "3",
                        "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", target)

@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
 router=APIRouter(include_in_schema=False)
 
@@ -18,8 +18,8 @@ def public_base():
     return value
 
 
-def apk_path(shared=False):
-    value=os.getenv("FOCUSFLOW_SHARED_APK" if shared else "FOCUSFLOW_RELEASE_APK","")
+def apk_path():
+    value=os.getenv("FOCUSFLOW_RELEASE_APK","")
     path=Path(value)
     if not value or path.suffix!=".apk" or not path.is_file():
         raise HTTPException(404,{"code":"release_not_available"})
@@ -29,16 +29,7 @@ def apk_path(shared=False):
 @router.get("/")
 def landing():
     public_base()
-    links = []
-    for shared, label, href in ((True, "下載跨平台 Android APK", "/download-shared.apk"),
-                                (False, "下載原生 Android APK", "/download.apk")):
-        try:
-            apk_path(shared)
-        except HTTPException:
-            continue
-        links.append(f'<a href="{href}" style="margin-top:10px">{label}</a>')
-    if not links:
-        raise HTTPException(404, {"code": "release_not_available"})
+    apk_path()
     return HTMLResponse("""<!doctype html><html lang="zh-Hant"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FocusFlow — 課程 AI 助教</title>
@@ -48,7 +39,8 @@ h1{font-size:2rem;margin:0 0 12px}p{line-height:1.6}
 a{display:block;background:#176b63;color:white;text-decoration:none;padding:15px;border-radius:10px;text-align:center}
 img{display:block;width:min(240px,80%);margin:24px auto}small{color:#52685f}</style>
 <main><h1>FocusFlow</h1><p>課程影片 AI 助教。觀看課程、對話提問、來源跳轉與學習測驗。</p>
-<a href="/app/">開啟網頁版</a>""" + "".join(links) + """<img src="/install-qr.svg" alt="掃描安裝頁 QR Code">
+<a href="/app/">開啟網頁版</a>
+<a href="/download.apk" style="margin-top:10px">下載 Android APK</a><img src="/install-qr.svg" alt="掃描安裝頁 QR Code">
 <p>Android 8.0 以上。下載後開啟 APK，依系統提示允許此次安裝。登入後由教師指派課程。</p>
 <small>請僅安裝由此頁提供的正式簽章版本。</small></main></html>""",
         headers={"Cache-Control":"no-cache","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'"})
@@ -62,20 +54,14 @@ def download():
 
 
 @router.get("/download-shared.apk")
-def download_shared():
-    public_base()
-    return FileResponse(apk_path(shared=True), filename="focusflow-shared.apk",
-                        media_type="application/vnd.android.package-archive",
-                        headers={"Cache-Control":"no-cache","X-Content-Type-Options":"nosniff"})
+def previous_download_link():
+    return RedirectResponse("/download.apk", status_code=308)
 
 
 @router.get("/install-qr.svg")
 def qr():
     import segno
-    try:
-        apk_path(shared=True)
-    except HTTPException:
-        apk_path()
+    apk_path()
     target=public_base()+"/"
     output=BytesIO()
     segno.make(target,error="m").save(output,kind="svg",scale=5,border=4,light="#ffffff",dark="#17332b")

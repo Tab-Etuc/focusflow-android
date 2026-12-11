@@ -38,7 +38,6 @@ def main():
         "FOCUSFLOW_DATA_DIR":str(data),
         "FOCUSFLOW_PUBLIC_BASE_URL":args.public_url,
         "FOCUSFLOW_RELEASE_APK":str(releases/"focusflow.apk"),
-        "FOCUSFLOW_SHARED_APK":str(releases/"focusflow-shared.apk"),
         "FOCUSFLOW_WHISPER_MODEL":"small",
         "FOCUSFLOW_WHISPER_LANGUAGE":"zh",
         "FOCUSFLOW_WHISPER_DEVICE":"cpu",
@@ -47,7 +46,8 @@ def main():
     }
     # Preserve optional credentials and configuration previously provided by the owner.
     lines=envfile.read_text().splitlines() if envfile.exists() else []
-    lines=[line for line in lines if line.split("=",1)[0] not in desired]
+    obsolete = {"FOCUSFLOW_SHARED_APK"}
+    lines=[line for line in lines if line.split("=",1)[0] not in desired.keys() | obsolete]
     lines.extend(f"{key}={json.dumps(value)}" for key,value in desired.items())
     put(envfile,"\n".join(lines)+"\n")
     units=Path.home()/".config/systemd/user"

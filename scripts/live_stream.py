@@ -18,7 +18,7 @@ def main():
         password=secrets.token_hex(16)
         env={**os.environ,"FOCUSFLOW_DATA_DIR":str(Path(temporary)/"focusflow-ui-stream"),
              "FOCUSFLOW_UI_PASSWORD":password}
-        subprocess.run([sys.executable,"-m","scripts.seed_android_smoke"],
+        subprocess.run([sys.executable,"-m","scripts.seed_smoke"],
                        cwd=root,env=env,check=True,timeout=60)
         with socket.socket() as probe:
             probe.bind(("127.0.0.1",0))

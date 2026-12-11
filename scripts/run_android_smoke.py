@@ -1,8 +1,9 @@
-"""Run real Android UI tests on a dedicated emulator and disposable live API."""
-from pathlib import Path
+"""Verify the actual Capacitor WebView on a dedicated emulator against isolated HTTPS/SQLite."""
 import os
+from pathlib import Path
 import secrets
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -11,100 +12,113 @@ import time
 import httpx
 
 
+def run(args, **kwargs):
+    return subprocess.run(args, check=True, timeout=kwargs.pop("timeout", 180), **kwargs)
+
+
+def certificates(folder):
+    ca, ca_key = folder/"ca.pem", folder/"ca.key"
+    server, server_key = folder/"server.pem", folder/"server.key"
+    csr = folder/"server.csr"
+    ext = folder/"server.ext"
+    ext.write_text("subjectAltName=IP:10.0.2.2,IP:127.0.0.1\n"
+                   "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
+                   "extendedKeyUsage=serverAuth\n")
+    common = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj",
+         "/CN=FocusFlow ephemeral smoke CA", "-addext", "basicConstraints=critical,CA:TRUE",
+         "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-keyout", str(ca_key), "-out", str(ca)], **common)
+    run(["openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=10.0.2.2",
+         "-keyout", str(server_key), "-out", str(csr)], **common)
+    run(["openssl", "x509", "-req", "-in", str(csr), "-CA", str(ca), "-CAkey", str(ca_key),
+         "-CAcreateserial", "-days", "2", "-extfile", str(ext), "-out", str(server)], **common)
+    resources = folder/"debug"
+    raw = resources/"res/raw"
+    xml = resources/"res/xml"
+    raw.mkdir(parents=True)
+    xml.mkdir(parents=True)
+    (raw/"focusflow_smoke_ca.pem").write_bytes(ca.read_bytes())
+    (xml/"focusflow_smoke_network.xml").write_text(
+        '<network-security-config><base-config cleartextTrafficPermitted="false"/>'
+        '<debug-overrides><trust-anchors><certificates src="@raw/focusflow_smoke_ca"/>'
+        '</trust-anchors></debug-overrides></network-security-config>')
+    (resources/"AndroidManifest.xml").write_text(
+        '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
+        '<application android:networkSecurityConfig="@xml/focusflow_smoke_network"/></manifest>')
+    return resources, ca, server, server_key
+
+
 def main():
-    root=Path(__file__).resolve().parents[1]
-    sdk=Path(os.environ.get("ANDROID_HOME",str(Path.home()/"Android/Sdk")))
-    serial=os.environ.get("ANDROID_SERIAL","emulator-5556")
-    if not serial.startswith("emulator-"):
-        raise SystemExit("Use a dedicated test emulator, never an everyday device")
-    adb=[str(sdk/"platform-tools/adb"),"-s",serial]
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1",0))
-        port=probe.getsockname()[1]
-    with tempfile.TemporaryDirectory(prefix="focusflow-android-smoke-") as tmp:
-        password=secrets.token_hex(16)
-        env={**os.environ,"FOCUSFLOW_DATA_DIR":str(Path(tmp)/"focusflow-ui-test"),
-             "FOCUSFLOW_UI_PASSWORD":password,"ANDROID_HOME":str(sdk),"ANDROID_SERIAL":serial}
-        subprocess.run([sys.executable,"-m","scripts.seed_android_smoke"],env=env,cwd=root,check=True,timeout=60)
-        with (Path(tmp)/"server.log").open("w+") as log:
-            process=subprocess.Popen([sys.executable,"-m","uvicorn","backend.main:app","--host","127.0.0.1","--port",str(port)],
-                                     env=env,cwd=root,stdout=log,stderr=log)
-            try:
-                for _ in range(100):
-                    try:
-                        if httpx.get(f"http://127.0.0.1:{port}/health",timeout=1).status_code==200:
-                            break
-                    except httpx.HTTPError:
-                        time.sleep(.1)
-                else:
-                    raise RuntimeError("Test API did not start")
-                subprocess.run(adb+["reverse",f"tcp:{port}",f"tcp:{port}"],check=True)
-                # Test emulator only; normal UI tests remove a potentially differently signed release APK.
-                if not os.getenv("FOCUSFLOW_DEMO_OUTPUT"):
-                    subprocess.run(adb+["uninstall","tw.focusflow.android"],capture_output=True)
-                selected=os.environ.get("FOCUSFLOW_UI_TEST")
-                selection=[f"-Pandroid.testInstrumentationRunnerArguments.class={selected}"] if selected else []
-                if os.getenv("FOCUSFLOW_DEMO_OUTPUT"):
-                    subprocess.run(["./gradlew",":app:assembleDebug",":app:assembleDebugAndroidTest","--console=plain"],
-                                   cwd=root/"android",env=env,check=True,timeout=180)
-                    build=root/"android/app/build/outputs/apk"
-                    for apk in (build/"debug/app-debug.apk",build/"androidTest/debug/app-debug-androidTest.apk"):
-                        install=subprocess.run(adb+["install","-r","-t",str(apk)],capture_output=True,text=True,timeout=180)
-                        if install.returncode and "UPDATE_INCOMPATIBLE" in install.stderr:
-                            for package in ("tw.focusflow.android.test","tw.focusflow.android"):
-                                subprocess.run(adb+["uninstall",package],capture_output=True,timeout=60)
-                            subprocess.run(adb+["install","-r","-t",str(apk)],check=True,timeout=180)
-                        else:
-                            install.check_returncode()
-                    # AOT is optional; normal accelerated emulators do not require it.
-                    if os.getenv("FOCUSFLOW_DEMO_AOT")=="1":
-                        for package in ("tw.focusflow.android","tw.focusflow.android.test"):
-                            subprocess.run(adb+["shell","cmd","package","compile","-m","speed",package],
-                                           check=True,timeout=240)
-                    result=subprocess.run(adb+["shell","am","instrument","-w","-r",
-                                               "-e","class",selected,
-                                               "-e","endpoint",f"http://127.0.0.1:{port}",
-                                               "-e","smoke_password",password,
-                                               "-e","demo_stills",os.getenv("FOCUSFLOW_DEMO_STILLS","0"),
-                                               "tw.focusflow.android.test/androidx.test.runner.AndroidJUnitRunner"],
-                                          capture_output=True,text=True,timeout=480)
-                    print(result.stdout)
-                    if result.returncode or "OK (1 test)" not in result.stdout:
-                        raise RuntimeError("Android demo instrumentation failed")
-                else:
-                    result=subprocess.run(["./gradlew",":app:connectedDebugAndroidTest",*selection,
-                                           f"-Pandroid.testInstrumentationRunnerArguments.endpoint=http://127.0.0.1:{port}",
-                                           f"-Pandroid.testInstrumentationRunnerArguments.smoke_password={password}",
-                                           "--console=plain"],cwd=root/"android",env=env,timeout=480)
-                if result.returncode:
-                    log.seek(0)
-                    print(log.read()[-8000:])
-                    raise SystemExit(result.returncode)
-                if output:=os.getenv("FOCUSFLOW_DEMO_OUTPUT"):
-                    folder=Path(output)
-                    folder.mkdir(parents=True,exist_ok=True)
-                    for scene in ("home","course","qa","quiz","shorts"):
-                        if os.getenv("FOCUSFLOW_DEMO_STILLS")!="1":
-                            remote=f"/sdcard/focusflow-demo-{scene}.mp4"
-                            target=folder/f"{scene}.mp4"
-                            subprocess.run(adb+["pull",remote,str(target)],check=True,timeout=60)
-                            if target.stat().st_size<1024:
-                                raise RuntimeError(f"Empty recording: {scene}")
-                            subprocess.run(adb+["shell","rm","-f",remote],check=True,timeout=10)
-                        for stage in ("before","after"):
-                            name=f"focusflow-demo-{scene}-{stage}.png"
-                            remote=f"/sdcard/Android/data/tw.focusflow.android/files/{name}"
-                            subprocess.run(adb+["pull",remote,str(folder/f"{scene}-{stage}.png")],check=True,timeout=60)
-                            subprocess.run(adb+["shell","rm","-f",remote],check=True,timeout=10)
-            finally:
-                subprocess.run(adb+["reverse","--remove",f"tcp:{port}"],capture_output=True)
-                process.terminate()
+    root = Path(__file__).resolve().parents[1]
+    sdk = Path(os.environ.get("ANDROID_HOME", str(Path.home()/"Android/Sdk")))
+    adb = str(sdk/"platform-tools/adb")
+    devices = run([adb, "devices"], capture_output=True, text=True).stdout.splitlines()
+    emulators = [line.split()[0] for line in devices if line.startswith("emulator-") and line.split()[-1]=="device"]
+    serial = os.getenv("ANDROID_SERIAL") or (emulators[0] if len(emulators)==1 else "")
+    if serial not in emulators:
+        raise SystemExit("A dedicated booted emulator is required; physical devices are never cleared")
+    adb = [adb, "-s", serial]
+    env = {**os.environ, "ANDROID_HOME": str(sdk)}
+    with tempfile.TemporaryDirectory(prefix="focusflow-native-") as directory:
+        folder = Path(directory)
+        resources, ca, server_cert, server_key = certificates(folder)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        password = secrets.token_hex(12)
+        env.update({"FOCUSFLOW_DATA_DIR":str(folder/"focusflow-ui-native"),
+                    "FOCUSFLOW_UI_PASSWORD":password, "FOCUSFLOW_NATIVE_SMOKE":"1"})
+        env.pop("FOCUSFLOW_DEMO_MEDIA",None)
+        env.pop("FOCUSFLOW_UI_LIVE_QUIZ",None)
+        run([sys.executable, "-m", "scripts.seed_smoke"], cwd=root, env=env)
+        web = root/"web"
+        if not (web/"node_modules").is_dir():
+            run(["npm","ci","--no-audit","--no-fund"],cwd=web,env=env)
+        run(["npm","run","android:sync"],cwd=web,env=env)
+        android = web/"android"
+        run(["./gradlew",":app:assembleDebug",":app:assembleDebugAndroidTest",":app:lintDebug",
+             f"-PsmokeResources={resources}","--console=plain"],cwd=android,env=env,timeout=600)
+        package = "tw.focusflow.shared"
+        run(adb+["install","-r",str(android/"app/build/outputs/apk/debug/app-debug.apk")],timeout=120)
+        run(adb+["install","-r",str(android/"app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk")],timeout=120)
+        run(adb+["shell","pm","clear",package])
+        server = subprocess.Popen([sys.executable,"-m","uvicorn","backend.main:app","--host","127.0.0.1",
+                                   "--port",str(port),"--ssl-certfile",str(server_cert),"--ssl-keyfile",str(server_key),
+                                   "--no-access-log"], cwd=root,env=env)
+        try:
+            tls = ssl.create_default_context(cafile=str(ca))
+            for _ in range(60):
                 try:
-                    process.wait(timeout=5)
+                    if httpx.get(f"https://127.0.0.1:{port}/health",verify=tls,timeout=1).status_code==200:
+                        break
+                except httpx.HTTPError:
+                    time.sleep(.5)
+            else:
+                raise RuntimeError("Isolated HTTPS API failed to start")
+            def instrument(method):
+                result = run(adb+["shell","am","instrument","-w","-r","-e","class",package+".LiveUiTest#"+method,
+                                  "-e","base",f"https://10.0.2.2:{port}","-e","password",password,
+                                  package+".test/androidx.test.runner.AndroidJUnitRunner"],
+                             capture_output=True,text=True,timeout=240)
+                # Do not print any instrumentation arguments or credentials.
+                output = result.stdout.replace(password,"[TEST_PASSWORD]")
+                print(output)
+                if "OK (1 test)" not in output:
+                    raise RuntimeError("Android UI smoke failed: "+method)
+            instrument("loginDownloadAndSaveNote")
+            server.terminate()
+            server.wait(timeout=15)
+            instrument("restoreWithoutNetwork")
+            print("Actual Android WebView, HTTPS login, Android Keystore, multi-chunk offline playback and restart verified.")
+        finally:
+            if server.poll() is None:
+                server.terminate()
+                try:
+                    server.wait(timeout=15)
                 except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+                    server.kill()
+                    server.wait()
 
 
-if __name__=="__main__":
+if __name__ == "__main__":
     main()

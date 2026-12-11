@@ -30,7 +30,8 @@ def main():
         env = {**os.environ, "FOCUSFLOW_DATA_DIR": str(seed),
                "FOCUSFLOW_UI_PASSWORD": uuid.uuid4().hex, "FOCUSFLOW_DEMO_MEDIA": str(media),
                "FOCUSFLOW_UI_LIVE_QUIZ": "0"}
-        subprocess.run([sys.executable, "-m", "scripts.seed_android_smoke"], cwd=root, env=env, check=True, timeout=150)
+        env.pop("FOCUSFLOW_NATIVE_SMOKE", None)
+        subprocess.run([sys.executable, "-m", "scripts.seed_smoke"], cwd=root, env=env, check=True, timeout=150)
         db = Database(seed)
         with db.transaction() as conn:
             row = conn.execute("SELECT * FROM short_versions ORDER BY script_id LIMIT 1").fetchone()
@@ -66,7 +67,8 @@ def main():
                 else:
                     raise RuntimeError("Web smoke API did not start")
                 worker = subprocess.Popen([sys.executable,"-m","backend.worker"],cwd=root,env=env,stdout=worker_log,stderr=subprocess.STDOUT)
-                subprocess.run(["npm","run","test:e2e"],cwd=root/"web",env=env,check=True,timeout=650)
+                command = ["npm", "run", "test:e2e", "--", "demo.spec.ts" if env.get("FOCUSFLOW_DEMO_OUTPUT") else "live.spec.ts"]
+                subprocess.run(command, cwd=root/"web", env=env, check=True, timeout=650)
             finally:
                 for process in (worker,server):
                     if process is not None:

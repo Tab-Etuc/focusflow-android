@@ -17,13 +17,16 @@ def test_download_landing_and_qr(client,tmp_path,monkeypatch):
     response=client.get("/install-qr.svg")
     assert response.status_code==200 and "<svg" in response.text
     assert client.get("/download.apk",headers={"Range":"bytes=0-8"}).status_code==206
-    assert client.get("/download-shared.apk").status_code==404
-    monkeypatch.setenv("FOCUSFLOW_SHARED_APK",str(path))
+    redirect=client.get("/download-shared.apk",follow_redirects=False)
+    assert redirect.status_code==308 and redirect.headers["location"]=="/download.apk"
     assert client.get("/download-shared.apk").content==path.read_bytes()
-    assert "下載跨平台 Android APK" in client.get("/").text
+    landing=client.get("/").text
+    assert landing.count('href="/download.apk"')==1
+    assert "下載 Android APK" in landing
+    assert "download-shared" not in landing
     monkeypatch.delenv("FOCUSFLOW_RELEASE_APK")
-    assert client.get("/").status_code==200
-    assert client.get("/install-qr.svg").status_code==200
+    assert client.get("/").status_code==404
+    assert client.get("/install-qr.svg").status_code==404
 
 
 def test_auth_rate_limit_and_content_size():

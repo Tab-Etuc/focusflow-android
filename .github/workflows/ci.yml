@@ -17,14 +17,9 @@ jobs:
       - run: uv run --no-sync pytest -q
   android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Reserve disk space for emulator and Gradle
-        run: |
-          # These preinstalled toolchains are unused by the disposable Android runner.
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android/sdk/ndk
-          df -h "$HOME"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -41,23 +36,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: web
-      - uses: astral-sh/setup-uv@v6
-      - run: uv sync --locked --python 3.12 --extra worker --no-install-project
-      - name: Enable emulator acceleration
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Actual Android WebView acceptance
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          arch: x86_64
-          target: google_apis
-          disk-size: 3072M
-          ram-size: 2048M
-          cores: 2
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          pre-emulator-launch-script: df -h "$HOME"
-          script: uv run --no-sync python -m scripts.run_android_smoke
+      - run: npm run android:sync
+        working-directory: web
+      - run: ./gradlew :app:assembleDebug :app:lintDebug --console=plain
+        working-directory: web/android

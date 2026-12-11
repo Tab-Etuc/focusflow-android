@@ -45,7 +45,7 @@ export ANDROID_SERIAL=emulator-5556
 uv run --extra worker python -m scripts.run_android_smoke
 ```
 
-測試使用暫時 TLS CA 的 Debug APK、合成已索引影片、真實 HTTP/SQLite，驗證 Android Keystore、登入、離線教材下載和斷線後重開播放。CI 以硬體加速模擬器執行。暫時 CA 僅用於 Debug 測試，正式 APK 維持正常 HTTPS 信任鏈。
+測試使用暫時 TLS CA 的 Debug APK、合成已索引影片、真實 HTTP/SQLite，驗證 Android Keystore、登入、離線教材下載和斷線後重開播放。GitHub CI 僅執行後端測試、共用前端建置、APK 編譯與 Lint；裝置測試由本機執行。暫時 CA 僅用於 Debug 測試，正式 APK 維持正常 HTTPS 信任鏈。
 
 ## 正式部署
 

@@ -89,6 +89,29 @@ const sample: Lesson = {
   },
 };
 
+type Speaker = "teacher" | "student";
+
+const demoSteps: {
+  duration: number;
+  index: number;
+  left: boolean;
+  choice: number | null;
+  speaker: Speaker;
+  text: string;
+  label: string;
+}[] = [
+  { duration: 5000, index: 0, left: false, choice: null, speaker: "teacher",
+    text: "學生表有三個人，選課表只有兩筆。", label: "AI 老師講解" },
+  { duration: 5000, index: 0, left: false, choice: null, speaker: "student",
+    text: "沒選課的小安會消失嗎？", label: "AI 同學提問" },
+  { duration: 7000, index: 1, left: true, choice: null, speaker: "teacher",
+    text: "切換成 LEFT JOIN，小安也出現在結果中。", label: "即時白板實驗" },
+  { duration: 7000, index: 1, left: true, choice: 0, speaker: "teacher",
+    text: "答錯了。看白板，小安仍保留，課程欄位是空值。", label: "模擬答錯・補救教學" },
+  { duration: 6000, index: 1, left: true, choice: 1, speaker: "teacher",
+    text: "答對了，左表所有學生都保留。", label: "再次作答・觀念掌握" },
+];
+
 const students = [
   { id: 1, name: "小宇" },
   { id: 2, name: "小林" },
@@ -102,9 +125,11 @@ const enrollments = [
 function JoinBoard({
   left,
   setLeft,
+  remediate,
 }: {
   left: boolean;
   setLeft: (value: boolean) => void;
+  remediate: boolean;
 }) {
   const result = students.flatMap<{
     id: number;
@@ -172,7 +197,7 @@ function JoinBoard({
         {result.map((row) => (
           <div
             className={
-              "class-result-row" + (row.course === null ? " unmatched" : "")
+              "class-result-row" + (row.course === null ? " unmatched" + (remediate ? " spotlight" : "") : "")
             }
             key={row.id}
           >
@@ -222,18 +247,23 @@ function ConceptBoard({ scene }: { scene: Scene }) {
   );
 }
 
-function speak(text: string) {
+function speak(lines: { text: string; speaker: Speaker }[]) {
   if (!("speechSynthesis" in window)) return;
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = "zh-TW";
-  const voices = window.speechSynthesis.getVoices();
-  const voice =
-    voices.find((v) => /^zh[-_]TW$/i.test(v.lang)) ||
-    voices.find((v) => /^zh/i.test(v.lang));
-  if (voice) utterance.voice = voice;
-  utterance.rate = 1.12;
-  window.speechSynthesis.speak(utterance);
+  const synth = window.speechSynthesis;
+  synth.cancel();
+  const voices = synth.getVoices();
+  const chinese = voices.filter((v) => /^zh/i.test(v.lang));
+  const taiwan = chinese.filter((v) => /^zh[-_]TW$/i.test(v.lang));
+  const preferred = taiwan.length ? taiwan : chinese;
+  for (const line of lines) {
+    const utterance = new SpeechSynthesisUtterance(line.text);
+    utterance.lang = "zh-TW";
+    const voice = preferred[line.speaker === "student" && preferred.length > 1 ? 1 : 0];
+    if (voice) utterance.voice = voice;
+    utterance.rate = 1.12;
+    utterance.pitch = line.speaker === "student" ? 1.2 : 0.95;
+    synth.speak(utterance);
+  }
 }
 
 export function Classroom({ api }: { api: Api }) {
@@ -244,25 +274,45 @@ export function Classroom({ api }: { api: Api }) {
   const [choice, setChoice] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [voice, setVoice] = useState(false);
+  const [demoStep, setDemoStep] = useState<number | null>(null);
   const action = useAction();
   const scene = lesson.scenes[index];
   const isSample = lesson === sample;
   const correct = choice === lesson.quiz.correct_index;
   const canSpeak = "speechSynthesis" in window;
+  const demo = demoStep !== null ? demoSteps[demoStep] : undefined;
+  const demoDone = demoStep === demoSteps.length;
 
   useEffect(() => {
-    if (voice)
-      speak(
-        choice === null
-          ? scene.teacher + "。同學：" + scene.student
-          : correct
-            ? lesson.quiz.explanation
-            : lesson.quiz.remediation,
-      );
-    return () => {
-      if (voice) window.speechSynthesis.cancel();
-    };
-  }, [scene, voice, choice, correct, lesson]);
+    if (!voice || !canSpeak || demoDone) return;
+    if (demo) speak([demo]);
+    else if (choice === null)
+      speak([
+        { text: scene.teacher, speaker: "teacher" },
+        { text: scene.student, speaker: "student" },
+      ]);
+    else
+      speak([{
+        text: correct ? lesson.quiz.explanation : lesson.quiz.remediation,
+        speaker: "teacher",
+      }]);
+    return () => window.speechSynthesis.cancel();
+  }, [scene, voice, choice, correct, lesson, demo, demoDone, canSpeak]);
+
+  useEffect(() => {
+    if (demoStep === null || !demo) return;
+    const timer = window.setTimeout(() => {
+      const next = demoStep + 1;
+      const frame = demoSteps[next];
+      setDemoStep(next);
+      if (frame) {
+        setIndex(frame.index);
+        setLeft(frame.left);
+        setChoice(frame.choice);
+      }
+    }, demo.duration);
+    return () => window.clearTimeout(timer);
+  }, [demoStep, demo]);
   useEffect(() => {
     if (!playing) return;
     const timer = window.setTimeout(() => {
@@ -276,7 +326,13 @@ export function Classroom({ api }: { api: Api }) {
     return () => window.clearTimeout(timer);
   }, [index, playing, isSample]);
 
+  function startDemo() {
+    reset(sample);
+    setDemoStep(0);
+    if (canSpeak) setVoice(true);
+  }
   function reset(next: Lesson) {
+    setDemoStep(null);
     setPlaying(false);
     setLesson(next);
     setIndex(0);
@@ -284,12 +340,14 @@ export function Classroom({ api }: { api: Api }) {
     setChoice(null);
   }
   function move(next: number) {
+    setDemoStep(null);
     setPlaying(false);
     setChoice(null);
     setIndex(next);
     if (isSample) setLeft(next > 0);
   }
   function answer(value: number) {
+    setDemoStep(null);
     setPlaying(false);
     setChoice(value);
     if (value !== lesson.quiz.correct_index) {
@@ -305,7 +363,7 @@ export function Classroom({ api }: { api: Api }) {
   }
 
   return (
-    <div className="classroom">
+    <div className={"classroom" + (demoStep !== null ? " presenting" : "")}>
       <div className="class-hero">
         <div>
           <p className="eyebrow">
@@ -360,12 +418,28 @@ export function Classroom({ api }: { api: Api }) {
             <h2>{lesson.title}</h2>
           </div>
           <div className="class-stage-controls">
+            {isSample && (
+              <button
+                type="button"
+                className="class-primary"
+                onClick={() => {
+                  if (demoStep !== null) {
+                    setDemoStep(null);
+                    setVoice(false);
+                  } else startDemo();
+                }}
+              >
+                {demo ? <Pause size={17} /> : <Play size={17} />}
+                {demo ? "停止展示" : demoDone ? "離開展示" : "30 秒展示"}
+              </button>
+            )}
             <button
               className="class-secondary"
               type="button"
               onClick={() => {
                 if (playing) setPlaying(false);
                 else {
+                  setDemoStep(null);
                   setChoice(null);
                   setIndex(0);
                   setLeft(false);
@@ -398,6 +472,23 @@ export function Classroom({ api }: { api: Api }) {
             </button>
           </div>
         </header>
+        {demoStep !== null && (
+          <div className="class-demo-status" role="status">
+            <div>
+              <strong>30 秒自動展示 · {demo?.label ?? "展示完成"}</strong>
+              <small>示範流程，包含模擬作答</small>
+            </div>
+            <div className="class-demo-track" aria-label="展示進度">
+              {demoSteps.map((frame, i) => (
+                <span
+                  key={i}
+                  className={i < demoStep ? "done" : i === demoStep ? "active" : ""}
+                  style={{ flex: frame.duration }}
+                />
+              ))}
+            </div>
+          </div>
+        )}
         <div className="class-progress">
           {lesson.scenes.map((item, i) => (
             <button
@@ -415,7 +506,11 @@ export function Classroom({ api }: { api: Api }) {
         <div className="class-grid">
           <div className="class-board">
             {isSample ? (
-              <JoinBoard left={left} setLeft={setLeft} />
+              <JoinBoard left={left} remediate={choice !== null && !correct} setLeft={(value) => {
+                setDemoStep(null);
+                setPlaying(false);
+                setLeft(value);
+              }} />
             ) : (
               <ConceptBoard key={index} scene={scene} />
             )}
@@ -424,22 +519,22 @@ export function Classroom({ api }: { api: Api }) {
             <h3>
               <BookOpen size={17} /> {scene.title}
             </h3>
-            <div className="class-role teacher">
+            <div className={"class-role teacher" + (demo?.speaker === "teacher" ? " speaking" : "")}>
               <div className="class-avatar">
                 <GraduationCap size={23} />
               </div>
               <div>
                 <span>AI 老師</span>
-                <p>{scene.teacher}</p>
+                <p>{demo?.speaker === "teacher" ? demo.text : scene.teacher}</p>
               </div>
             </div>
-            <div className="class-role student">
+            <div className={"class-role student" + (demo?.speaker === "student" ? " speaking" : "")}>
               <div className="class-avatar">
                 <CircleHelp size={21} />
               </div>
               <div>
                 <span>AI 同學 · 虛擬角色</span>
-                <p>{scene.student}</p>
+                <p>{demo?.speaker === "student" ? demo.text : scene.student}</p>
               </div>
             </div>
             <div className="class-lesson-nav">
@@ -504,7 +599,10 @@ export function Classroom({ api }: { api: Api }) {
                   </p>
                 </div>
                 {!correct && (
-                  <button type="button" onClick={() => setChoice(null)}>
+                  <button type="button" onClick={() => {
+                    setDemoStep(null);
+                    setChoice(null);
+                  }}>
                     重新挑戰
                   </button>
                 )}

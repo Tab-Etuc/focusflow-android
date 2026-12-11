@@ -502,6 +502,75 @@
   background: #ffffffaa;
   margin-left: auto;
 }
+.classroom.presenting .class-hero,
+.classroom.presenting .class-generate {
+  display: none;
+}
+@media (min-width: 801px) {
+  .app-shell:has(.classroom.presenting) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-shell:has(.classroom.presenting) :is(.sidebar, .topbar, .app-footer) {
+    display: none;
+  }
+  .app-shell:has(.classroom.presenting) .content {
+    padding: 16px;
+    max-width: none;
+  }
+  .classroom.presenting .class-lesson-nav {
+    display: none;
+  }
+}
+.class-demo-status {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 0.6fr);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border: 1px solid #b8dfcc;
+  border-radius: 11px;
+  color: #215c49;
+  background: #eaf6ed;
+}
+.class-demo-status strong, .class-demo-status small {
+  display: block;
+}
+.class-demo-status small {
+  color: #537766;
+  font-size: 0.75rem;
+  margin-top: 2px;
+}
+.class-demo-track {
+  display: flex;
+  gap: 4px;
+  height: 7px;
+}
+.class-demo-track span {
+  border-radius: 8px;
+  background: #cbded1;
+}
+.class-demo-track span.active {
+  background: #42a47c;
+  box-shadow: 0 0 8px #42a47c80;
+}
+.class-demo-track span.done {
+  background: #246b58;
+}
+.class-role.speaking {
+  border-color: #66ae96;
+  box-shadow: 0 0 0 2px #66ae9630;
+}
+.class-role.student.speaking {
+  border-color: #8d98d4;
+  box-shadow: 0 0 0 2px #8d98d430;
+}
+.class-result-row.spotlight {
+  outline: 2px solid #ffde9b;
+  outline-offset: -2px;
+  font-weight: 800;
+  box-shadow: inset 0 0 16px #f5b94730;
+}
 @keyframes class-enter {
   from {
     opacity: 0;
@@ -517,6 +586,9 @@
   .class-stage-header {
     align-items: flex-start;
     flex-wrap: wrap;
+  }
+  .class-demo-status {
+    grid-template-columns: 1fr;
   }
   .class-grid {
     grid-template-columns: 1fr;

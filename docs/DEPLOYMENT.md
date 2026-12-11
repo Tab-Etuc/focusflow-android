@@ -8,7 +8,7 @@ FocusFlow 由獨立 API 與 Worker systemd user services 提供服務，API 僅�
 uv sync --locked --python 3.12 --extra worker --no-install-project
 uv run --extra worker pytest -q
 uv run --extra worker python -m scripts.init_shared_signing
-uv run --extra worker python -m scripts.build_release --api-url https://YOUR-HOST:8443 --version 1.0.1
+uv run --extra worker python -m scripts.build_release --api-url https://YOUR-HOST:8443 --version 1.0.2
 uv run --extra worker python -m scripts.install_services --public-url https://YOUR-HOST:8443 --ai-config /path/to/private-model.env
 tailscale funnel --bg --https=8443 --yes http://127.0.0.1:8766
 ```
@@ -30,8 +30,7 @@ tailscale funnel status
 
 - 停止公開服務：`tailscale funnel --https=8443 off`，只停止此 port。
 - 私有設定：`~/.config/focusflow/server.env`；資料：`data/production`；APK：`data/releases/focusflow.apk`。
-- LINE / YouTube / SMTP 使用獨立合法服務憑證，保留於私有 env。
 - API 有全站請求大小及登入限流、課程權限、短效媒體授權及 SQLite 交易。
 - 備份：`uv run --extra worker python -m scripts.backup_and_verify`，短暫停止本專案 API/Worker、SQLite 快照及媒體完整性檢查後重新啟動。
 - 隔離還原：`uv run --extra worker python -m scripts.restore_drill --backup data/backups/<timestamp>`。
-- 本次部署：2026-12-11，正式 HTTPS /app/、/download.apk、QR、匿名拒絕及 Android CORS 實測通過。新版 APK 3,049,120 bytes，正式 v2/v3 簽章、Web 資產逐檔一致。詳見 [CROSS_PLATFORM.md](CROSS_PLATFORM.md)。
+- 本次部署：2026-12-11，正式 HTTPS /app/、/download.apk、QR、匿名拒絕及 Android CORS 實測通過。新版 APK 3,036,832 bytes，正式 v2/v3 簽章、Web 資產逐檔一致。詳見 [CROSS_PLATFORM.md](CROSS_PLATFORM.md)。

@@ -56,16 +56,3 @@ def test_offline_lease_requires_opt_in_and_active_enrollment(client,tmp_path):
     assert client.put(policy,headers=headers(teacher),json={"enabled":True}).json()["version"]==3
     assert client.delete(root+f"/enrollments/{enrolled}",headers=headers(teacher)).status_code==200
     assert client.get(endpoint,headers=headers(student)).status_code==404
-
-
-def test_offline_does_not_download_youtube(client):
-    _,teacher=account(client,"teacher")
-    body,student=account(client)
-    course=create(client,teacher,status="published")
-    root=f"/courses/{course}"
-    client.post(root+"/enrollments",headers=headers(teacher),json={"email":body["email"]})
-    video=create_video(client,course,teacher,youtube_url="https://youtu.be/abcdefghijk")
-    assert caption(client,course,video,teacher).status_code==200
-    assert process_one(client.app.state.db,client.app.state.settings,FakeAI(),Transcriber())
-    assert client.put(root+"/offline-policy",headers=headers(teacher),json={"enabled":True}).status_code==200
-    assert client.get(root+f"/videos/{video}/offline-lease",headers=headers(student)).status_code==403

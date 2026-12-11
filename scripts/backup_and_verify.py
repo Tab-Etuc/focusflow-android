@@ -34,7 +34,7 @@ def main():
             original.backup(backup)
             assert backup.execute("PRAGMA integrity_check").fetchone()[0]=="ok"
             assert not backup.execute("PRAGMA foreign_key_check").fetchall()
-            media=backup.execute("SELECT storage_id,source_key FROM videos WHERE source_kind='local'").fetchall()
+            media=backup.execute("SELECT storage_id,source_key FROM videos").fetchall()
         if (source/"uploads").exists():
             shutil.copytree(source/"uploads",destination/"uploads")
         for storage,source_key in media:

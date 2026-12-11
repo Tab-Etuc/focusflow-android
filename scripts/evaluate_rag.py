@@ -106,8 +106,17 @@ def main():
             course=client.post("/courses",headers=teacher,json={"name":"Synthetic SQL benchmark","status":"published"}).json()["id"]
             root=f"/courses/{course}"
             client.post(root+"/enrollments",headers=teacher,json={"email":email}).raise_for_status()
-            # Use independently authored subtitle material. No external YouTube request.
-            video=client.post(root+"/video-batches",headers=teacher,json={"items":[{"title":"SQL test material","youtube_url":"https://youtu.be/abcdefghijk","authorized":True}]}).json()["items"][0]["video_id"]
+            # Generate a real, low-resolution local video for the subtitle benchmark.
+            import imageio_ffmpeg
+            import subprocess
+            path=Path(tmp)/"benchmark.mp4"
+            subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-nostdin","-v","error","-f","lavfi","-i",
+                            "color=c=blue:s=64x48:r=1:d=500","-c:v","mpeg4","-threads","1","-y",str(path)],
+                           check=True,timeout=60)
+            data=path.read_bytes()
+            upload=client.post(root+"/uploads",headers=teacher,json={"filename":"benchmark.mp4","size":len(data)}).json()["id"]
+            client.put(root+f"/uploads/{upload}/chunks?offset=0",headers=teacher,content=data).raise_for_status()
+            video=client.post(root+"/video-batches",headers=teacher,json={"items":[{"title":"SQL test material","upload_id":upload,"authorized":True}]}).json()["items"][0]["video_id"]
             def stamp(seconds):
                 return f"{seconds//3600:02d}:{seconds//60%60:02d}:{seconds%60:02d}.000"
             captions="WEBVTT\n\n"+"\n\n".join(f"{stamp(i*50)} --> {stamp(i*50+15)}\n{lesson}" for i,lesson in enumerate(LESSONS))

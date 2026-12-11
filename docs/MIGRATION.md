@@ -37,7 +37,9 @@ systemctl --user stop focusflow-android-api.service focusflow-android-worker.ser
 
 新機依原結構恢復資料及簽章私鑰，更新設定的實際路徑、模型端點及公開 HTTPS 網址，再執行 [部署指引](DEPLOYMENT.md)。新環境使用既有正式簽章，保留套件識別 `tw.focusflow.shared`，依 Android 規則提高 versionCode。現行建置腳本自動由三段 release version 計算 versionCode。
 
-如為全新資料庫，參考 [config.example](config.example) 建立私人設定，再使用 `backend.manage create-admin`。LINE、YouTube OAuth、SMTP 另依合法憑證配置。
+既有資料庫若仍使用舊版媒體資料結構，先停止 API/Worker，再執行 `uv run python -m scripts.migrate_local_media data/production/focusflow.db`。遷移自動建立私人備份並檢查資料列數與外鍵完整性；新資料庫直接使用現行 schema。
+
+如為全新資料庫，參考 [config.example](config.example) 建立私人設定，再使用 `backend.manage create-admin`。
 
 ## 驗收
 

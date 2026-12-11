@@ -43,7 +43,7 @@ def prepare(client,with_video=True):
     ai=FakeAI()
     client.app.state.ai=ai
     if with_video:
-        video=create_video(client,course,teacher,youtube_url="https://youtu.be/abcdefghijk")
+        video=create_video(client,course,teacher)
         assert caption(client,course,video,teacher).status_code==200
         assert process_one(client.app.state.db,client.app.state.settings,ai,Transcriber())
     return ai,teacher,student,course
@@ -64,7 +64,7 @@ def test_qa_citations_cache_and_isolation(client):
     ai,teacher,student,course=prepare(client)
     outsider_body,outsider=account(client)
     other=create(client,teacher,"private",status="published")
-    other_video=create_video(client,other,teacher,youtube_url="https://youtu.be/zyxwvutsrqp")
+    other_video=create_video(client,other,teacher)
     client.put(f"/courses/{other}/videos/{other_video}/captions",headers=headers(teacher),
                json={"content":"WEBVTT\n\n00:00:00.000 --> 00:00:01.500\n機密其他課程。\n","duration_ms":2000})
     process_one(client.app.state.db,client.app.state.settings,ai,Transcriber())
@@ -96,7 +96,7 @@ def test_qa_refusal_retry_and_quota(client):
     result=ask(client,student,course,conv).json()
     assert result["status"]=="refused" and result["citations"]==[]
     assert ai.generation_calls==0
-    video=create_video(client,course,teacher,youtube_url="https://youtu.be/abcdefghijk")
+    video=create_video(client,course,teacher)
     caption(client,course,video,teacher)
     process_one(client.app.state.db,client.app.state.settings,ai,Transcriber())
     ai.mode="invalid"

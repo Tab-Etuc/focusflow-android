@@ -69,23 +69,6 @@ class Transcriber:
         return spans
 
 
-def download_authorized_youtube(job,workdir):
-    if os.getenv("FOCUSFLOW_ALLOW_YOUTUBE_DOWNLOAD")!="1":
-        raise ProcessingError("youtube_captions_or_authorized_download_required")
-    import yt_dlp
-    try:
-        options = {"format":"bestaudio/best","outtmpl":str(workdir/"source.%(ext)s"),"noplaylist":True,
-                   "quiet":True,"no_warnings":True,"socket_timeout":15,"max_filesize":MAX_FILE}
-        with yt_dlp.YoutubeDL(options) as downloader:
-            info = downloader.extract_info("https://www.youtube.com/watch?v="+job["youtube_id"],download=True)
-            path = Path(downloader.prepare_filename(info)).resolve()
-        if not path.is_relative_to(workdir.resolve()) or not path.is_file() or path.stat().st_size>MAX_FILE:
-            raise ProcessingError("youtube_download_failed")
-        return path
-    except (OSError,ValueError,yt_dlp.utils.DownloadError):
-        raise ProcessingError("youtube_download_failed") from None
-
-
 def process_one(db, settings, ai, transcriber):
     job = claim_job(db)
     if not job:
@@ -104,19 +87,11 @@ def process_one(db, settings, ai, transcriber):
             caption = conn.execute("SELECT * FROM video_captions WHERE video_id=?", (job["id"],)).fetchone()
         with tempfile.TemporaryDirectory(prefix="focusflow-",dir=settings.data_dir) as tmp:
             workdir = Path(tmp)
-            if job["source_kind"]=="local":
-                path = storage_path(settings.data_dir,job["storage_id"])
-                if not path.is_file():
-                    raise ProcessingError("source_file_missing")
-                duration = transcriber.duration(path)
-                spans = parse_captions(caption["content"]) if caption else transcriber(path,workdir)
-            elif caption:
-                duration = caption["duration_ms"]
-                spans = parse_captions(caption["content"])
-            else:
-                path = download_authorized_youtube(job,workdir)
-                duration = transcriber.duration(path,require_video=False)
-                spans = transcriber(path,workdir)
+            path = storage_path(settings.data_dir, job["storage_id"])
+            if not path.is_file():
+                raise ProcessingError("source_file_missing")
+            duration = transcriber.duration(path)
+            spans = parse_captions(caption["content"]) if caption else transcriber(path, workdir)
             finish_job(db,job,spans,duration,ai)
     except (ProcessingError,ProviderError) as error:
         fail_job(db,job,str(error))
@@ -131,9 +106,7 @@ def process_one(db, settings, ai, transcriber):
 
 
 def main():
-    from backend.short_assets import maintain_youtube
     from backend.short_render_jobs import process_render
-    from backend.youtube import YouTube
     parser = argparse.ArgumentParser()
     parser.add_argument("--once",action="store_true")
     args = parser.parse_args()
@@ -141,12 +114,10 @@ def main():
     db = Database(settings.data_dir)
     ai = AI(settings)
     transcriber = Transcriber()
-    youtube = YouTube.from_env()
     try:
         while True:
             recover_stale(db)
             cleanup_media(db,settings.data_dir)
-            maintain_youtube(db,youtube)
             rendered = process_render(db,settings)
             worked = process_one(db,settings,ai,transcriber) or rendered
             if args.once:
@@ -155,7 +126,6 @@ def main():
                 time.sleep(2)
     finally:
         ai.close()
-        youtube.close()
 
 
 if __name__ == "__main__":

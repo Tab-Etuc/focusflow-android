@@ -6,7 +6,7 @@ from threading import Lock
 from fastapi import HTTPException
 from starlette.responses import JSONResponse
 
-AUTH_PATHS={"/auth/register","/auth/login","/auth/admin/login","/auth/activate","/auth/reset/request","/auth/reset/confirm"}
+AUTH_PATHS={"/auth/register","/auth/login","/auth/admin/login","/auth/activate"}
 
 
 class RequestLimits:
@@ -51,8 +51,6 @@ class RequestLimits:
         limit=16*1024 if path in AUTH_PATHS else 34*1024**2
         if path.endswith("/chunks"):
             limit=8*1024**2
-        if path=="/line/webhook":
-            limit=1024**2
         lengths=[v for k,v in scope["headers"] if k==b"content-length"]
         try:
             if lengths and (len(lengths)!=1 or not 0<=int(lengths[0])<=limit):

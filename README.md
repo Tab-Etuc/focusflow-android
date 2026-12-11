@@ -33,7 +33,7 @@ uv run python -m uvicorn backend.main:app --host 127.0.0.1 --port 8766
 - APK：`web/android` 由 Capacitor 包裝 `web/dist`
 - 正式部署：同一 HTTPS 網址下的 `/app/` 與 `/download.apk`
 
-私有憑證、資料庫、教材、簽章私鑰及建置產物禁止提交 Git。LINE、YouTube OAuth、SMTP 需配置合法服務憑證。
+私有憑證、資料庫、教材、簽章私鑰及建置產物禁止提交 Git。
 
 ## 驗收
 

@@ -27,7 +27,7 @@ def verify_snapshot(source: Path):
         if conn.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("Backup foreign key check failed")
         media = conn.execute(
-            "SELECT storage_id, source_key FROM videos WHERE source_kind='local'"
+            "SELECT storage_id, source_key FROM videos"
         ).fetchall()
         counts = {table: conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
                   for table in ("users", "courses", "enrollments", "videos", "segments", "messages")}
@@ -55,7 +55,7 @@ def drill(source: Path, accounts: dict):
             port = probe.getsockname()[1]
         # Do not load the production env or start the worker/external integrations.
         env = {k: v for k, v in os.environ.items()
-               if not k.startswith(("FOCUSFLOW_", "LLM_", "EMBEDDING_", "LINE_", "YOUTUBE_", "SMTP_"))}
+               if not k.startswith(("FOCUSFLOW_", "LLM_", "EMBEDDING_"))}
         env["FOCUSFLOW_DATA_DIR"] = str(directory)
         env["PYTHONPATH"] = str(root)
         process = subprocess.Popen(
@@ -97,7 +97,7 @@ def drill(source: Path, accounts: dict):
                     result = client.get(path + "/videos", headers=student)
                     result.raise_for_status()
                     for video in result.json()["items"]:
-                        if video["source_kind"] != "local" or video["status"] != "completed":
+                        if video["status"] != "completed":
                             continue
                         endpoint = path + f"/videos/{video['id']}"
                         transcript = client.get(endpoint + "/transcript", headers=student)

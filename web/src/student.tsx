@@ -672,7 +672,6 @@ export function Lesson({
             <Media
               api={api}
               path={path + "/media"}
-              youtube={video.youtube_id}
               seek={seek}
               onTime={setTime}
               onProgress={(start, end) =>
@@ -685,14 +684,12 @@ export function Lesson({
               }
             />
           </Card>
-          {video.source_kind === "local" && (
             <OfflineDownload
               api={api}
               session={session}
               course={course.id}
               video={video.id}
             />
-          )}
           <Card title="同步逐字稿">
             <Feedback error={transcript.error} busy={transcript.loading} />
             {segments.length === 0 && <Empty>尚無逐字稿</Empty>}
@@ -779,7 +776,6 @@ function ShortPlayer({ api, items }: { api: Api; items: Short[] }) {
         path={
           "/courses/" + item.course_id + "/short-assets/" + item.id + "/media"
         }
-        youtube={item.youtube_id}
         vertical
       />
       <div className="row spread">

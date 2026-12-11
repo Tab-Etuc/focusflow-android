@@ -10,7 +10,6 @@ export interface Seek {
 export function Media({
   api,
   path,
-  youtube,
   seek,
   onTime,
   onProgress,
@@ -18,7 +17,6 @@ export function Media({
 }: {
   api: Api;
   path: string;
-  youtube?: string | null;
   seek?: Seek;
   onTime?: (seconds: number) => void;
   onProgress?: (start: number, end: number) => void;
@@ -27,14 +25,13 @@ export function Media({
   const video = useRef<HTMLVideoElement>(null),
     [src, setSrc] = useState(""),
     [error, setError] = useState("");
-  const [loading, setLoading] = useState(!youtube);
+  const [loading, setLoading] = useState(true);
   const played = useRef<{ start: number; last: number; wall: number } | null>(
     null,
   );
   const callback = useRef(onProgress);
   callback.current = onProgress;
   useEffect(() => {
-    if (youtube) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = async () => {
@@ -75,7 +72,7 @@ export function Media({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [api, path, youtube]);
+  }, [api, path]);
   useEffect(() => {
     const element = video.current;
     if (!element || !seek) return;
@@ -125,21 +122,6 @@ export function Media({
       played.current = { start: t, last: t, wall: now };
     }
   }
-  if (youtube && /^[A-Za-z0-9_-]{11}$/.test(youtube))
-    return (
-      <iframe
-        className={"media " + (vertical ? "vertical" : "")}
-        title="YouTube 影片"
-        src={
-          "https://www.youtube-nocookie.com/embed/" +
-          youtube +
-          "?start=" +
-          Math.floor(seek?.seconds || 0)
-        }
-        allow="fullscreen; encrypted-media; picture-in-picture"
-        allowFullScreen
-      />
-    );
   return (
     <>
       <Feedback busy={loading} error={error} />

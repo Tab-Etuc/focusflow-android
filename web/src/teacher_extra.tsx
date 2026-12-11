@@ -307,7 +307,6 @@ export function BatchUpload({
   reload: () => void;
 }) {
   const [files, setFiles] = useState<File[]>([]),
-    [urls, setUrls] = useState(""),
     [consent, setConsent] = useState(false),
     [result, setResult] = useState<string[]>([]),
     [progress, setProgress] = useState("");
@@ -323,10 +322,6 @@ export function BatchUpload({
           onChange={(e) => setFiles(Array.from(e.target.files || []))}
         />
       </label>
-      <label className="field">
-        <span>YouTube 網址（每行一筆）</span>
-        <textarea value={urls} onChange={(e) => setUrls(e.target.value)} />
-      </label>
       <label className="check">
         <input
           type="checkbox"
@@ -340,14 +335,7 @@ export function BatchUpload({
         disabled={!consent || action.busy}
         onClick={() =>
           void action.run(async () => {
-            const links = urls
-              .split("\n")
-              .map((x) => x.trim())
-              .filter(Boolean);
-            if (
-              files.length + links.length < 1 ||
-              files.length + links.length > 10
-            )
+            if (files.length < 1 || files.length > 10)
               throw new Error("每批限 1 至 10 支影片");
             const items: Record<string, unknown>[] = [],
               failures: string[] = [];
@@ -367,12 +355,6 @@ export function BatchUpload({
                 );
               }
             }
-            for (const [i, url] of links.entries())
-              items.push({
-                title: "YouTube 教材 " + (i + 1),
-                youtube_url: url,
-                authorized: true,
-              });
             if (items.length) {
               const batch = await api.json<{
                 items: { title: string; status: string; error?: string }[];
@@ -450,22 +432,8 @@ export function VideoOptions({
     [duration, setDuration] = useState(
       String(Math.ceil((video.duration_ms || 0) / 1000) || ""),
     ),
-    [confirm, setConfirm] = useState(""),
-    [consent, setConsent] = useState(false),
-    [disclose, setDisclose] = useState(false);
+    [confirm, setConfirm] = useState("");
   const action = useAction();
-  const youtube = useLoad(
-    (signal) =>
-      open && video.source_kind === "local" && video.status === "completed"
-        ? api.json<{ status: string; error?: string }>(
-            path + "/youtube",
-            "GET",
-            undefined,
-            signal,
-          )
-        : Promise.resolve(undefined),
-    [api, path, open, video.status, video.source_kind],
-  );
   return (
     <>
       <button className="link" onClick={() => setOpen((v) => !v)}>
@@ -509,52 +477,6 @@ export function VideoOptions({
               更新字幕
             </Submit>
           </form>
-          {video.source_kind === "local" && video.status === "completed" && (
-            <>
-              <p>
-                YouTube 狀態：{youtube.data?.status || "讀取中"}{" "}
-                {youtube.data?.error || ""}
-              </p>
-              <Feedback error={youtube.error} />
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={consent}
-                  onChange={(e) => setConsent(e.target.checked)}
-                />
-                同意上傳至 YouTube（不公開）
-              </label>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={disclose}
-                  onChange={(e) => setDisclose(e.target.checked)}
-                />
-                影片含 AI 生成內容
-              </label>
-              <button
-                className="secondary"
-                disabled={
-                  !consent ||
-                  action.busy ||
-                  !["not_uploaded", "upload_failed"].includes(
-                    youtube.data?.status || "",
-                  )
-                }
-                onClick={() =>
-                  void action.run(async () => {
-                    await api.json(path + "/youtube", "POST", {
-                      consent: true,
-                      ai_disclosed: disclose,
-                    });
-                    youtube.reload();
-                  }, "已上傳 YouTube")
-                }
-              >
-                上傳 YouTube
-              </button>
-            </>
-          )}
           <label className="field">
             <span>移除教材</span>
             <select

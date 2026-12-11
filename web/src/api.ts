@@ -27,8 +27,6 @@ export interface Video {
   id: number;
   title: string;
   status: string;
-  youtube_id: string | null;
-  source_kind: string;
   duration_ms: number | null;
   error: string | null;
 }
@@ -68,7 +66,6 @@ export interface Short {
   title: string;
   course_id: number;
   course_name: string;
-  youtube_id: string | null;
 }
 export interface Script {
   id: number;
@@ -91,7 +88,6 @@ export interface Asset {
   id: number;
   title: string;
   status: string;
-  youtube_id: string | null;
   review_version: number;
   error: string | null;
   reason: string | null;
@@ -157,9 +153,6 @@ const errors: Record<string, string> = {
   provider_timeout: "AI 服務逾時",
   provider_unavailable: "AI 服務暫時無法連線",
   no_script_evidence: "目前沒有足夠教材證據",
-  mail_not_configured: "尚未設定郵件服務",
-  youtube_not_configured: "尚未設定 YouTube 授權",
-  invalid_or_expired_reset: "驗證碼無效或已到期",
   invalid_invitation: "邀請碼無效或已到期",
   offline_not_allowed: "此教材未開放離線下載",
   invalid_current_password: "目前密碼錯誤",

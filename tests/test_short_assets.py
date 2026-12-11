@@ -1,43 +1,17 @@
-from backend.ai import ProviderError
-from backend.short_assets import maintain_youtube
+from test_processing import synthetic_video
 from test_session import headers, account
 from test_short_scripts import setup_script
-
-
-class FakeYouTube:
-    configured=True
-    def __init__(self):
-        self.mode="ok"
-        self.uploads=0
-        self.privates=[]
-        self.visible=True
-    def upload(self,path,title,description,disclosed):
-        self.uploads+=1
-        assert path.is_file() and disclosed
-        if self.mode!="ok":
-            raise ProviderError(self.mode)
-        return f"vid{self.uploads:08d}"
-    def playable(self,identifier):
-        return self.visible
-    def close(self):
-        pass
-    def private(self,identifier):
-        if self.mode=="privacy_fail":
-            raise ProviderError("youtube_privacy_failed")
-        self.privates.append(identifier)
 
 
 def approved(client):
     _,teacher,student,course,root,topic=setup_script(client)
     script=client.post(root+"/short-scripts",headers=headers(teacher),json={"topic":topic}).json()
     client.post(root+f"/short-scripts/{script['id']}/review",headers=headers(teacher),json={"version":1,"action":"approve"})
-    youtube=FakeYouTube()
-    client.app.state.youtube=youtube
-    return teacher,student,course,root,script["id"],youtube
+    return teacher,student,course,root,script["id"]
 
 
 def new_asset(client,teacher,root,script_id):
-    data=b"\x00\x00\x00\x18ftypmp42"+b"x"*30
+    data=synthetic_video()
     up=client.post(root+"/uploads",headers=headers(teacher),json={"filename":"short.mp4","size":len(data)}).json()["id"]
     client.put(root+f"/uploads/{up}/chunks?offset=0",headers=headers(teacher),content=data)
     url=root+f"/short-scripts/{script_id}/assets"
@@ -49,46 +23,33 @@ def new_asset(client,teacher,root,script_id):
 
 
 def test_asset_approve_and_wall(client):
-    teacher,student,course,root,script_id,youtube=approved(client)
+    teacher,student,course,root,script_id=approved(client)
     url=new_asset(client,teacher,root,script_id)
     assert client.get("/shorts",headers=headers(student)).json()["items"]==[]
-    uploaded=client.post(url+"/upload",headers=headers(teacher)).json()
-    assert uploaded["status"]=="uploaded"
+    uploaded=client.post(url+"/prepare-local",headers=headers(teacher)).json()
+    assert uploaded["status"]=="uploaded",uploaded
     assert client.post(url+"/review",headers=headers(teacher),json={"version":1,"decision":"approve"}).status_code==409
-    youtube.visible=False
     review={"version":uploaded["review_version"],"decision":"approve"}
-    assert client.post(url+"/review",headers=headers(teacher),json=review).status_code==409
-    youtube.visible=True
+    assert client.get(url+"/media",headers=headers(student)).status_code==404
     assert client.post(url+"/review",headers=headers(teacher),json=review).json()["status"]=="published"
-    assert client.get("/shorts",headers=headers(student)).json()["items"][0]["youtube_id"]==uploaded["youtube_id"]
+    assert client.get("/shorts",headers=headers(student)).json()["items"][0]["id"]==uploaded["id"]
+    assert client.get(url+"/media",headers={**headers(student),"Range":"bytes=0-15"}).status_code==206
     _,outsider=account(client)
     assert client.get("/shorts",headers=headers(outsider)).json()["items"]==[]
+    assert client.get(url+"/media",headers=headers(outsider)).status_code==404
     assert client.get("/shorts?cursor=bad",headers=headers(student)).status_code==422
-    with client.app.state.db.transaction() as conn:
-        conn.execute("UPDATE short_assets SET checked_at=0")
-    youtube.visible=False
-    maintain_youtube(client.app.state.db,youtube)
-    assert client.get("/shorts",headers=headers(student)).json()["items"]==[]
 
 
-def test_unknown_upload_never_retried_and_rejection_cleanup(client):
-    teacher,student,course,root,script_id,youtube=approved(client)
+def test_rejection_requires_reason_and_blocks_playback(client):
+    teacher,student,course,root,script_id=approved(client)
     url=new_asset(client,teacher,root,script_id)
-    youtube.mode="youtube_upload_unknown"
-    assert client.post(url+"/upload",headers=headers(teacher)).json()["status"]=="upload_unknown"
-    assert client.post(url+"/upload",headers=headers(teacher)).status_code==409
-    assert youtube.uploads==1
-    url=new_asset(client,teacher,root,script_id)
-    youtube.mode="ok"
-    asset=client.post(url+"/upload",headers=headers(teacher)).json()
+    asset=client.post(url+"/prepare-local",headers=headers(teacher)).json()
+    assert asset["status"]=="uploaded"
     body={"version":asset["review_version"],"decision":"reject"}
     assert client.post(url+"/review",headers=headers(teacher),json=body).status_code==422
-    youtube.mode="privacy_fail"
     rejected=client.post(url+"/review",headers=headers(teacher),json={**body,"reason":"請補字幕"}).json()
-    assert rejected["status"]=="rejected" and rejected["error"]=="youtube_privacy_failed"
+    assert rejected["status"]=="rejected"
     assert client.get("/shorts",headers=headers(student)).json()["items"]==[]
+    assert client.get(url+"/media",headers=headers(student)).status_code==404
     notices=client.get("/notifications",headers=headers(teacher)).json()["items"]
     assert any(n["kind"]=="short_rejected" for n in notices)
-    youtube.mode="ok"
-    maintain_youtube(client.app.state.db,youtube)
-    assert asset["youtube_id"] in youtube.privates

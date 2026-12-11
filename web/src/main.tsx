@@ -46,9 +46,8 @@ import {
 import { CourseGrid, StudentCourse, Lesson, ShortsWall } from "./student";
 import { ManageCourses, ManageCourse } from "./teacher";
 import {
-  AccountRecovery,
+  ActivateAccount,
   FullProfile,
-  LineBinding,
   Reports,
   Announcement,
 } from "./account";
@@ -84,7 +83,7 @@ function Login({
     [name, setName] = useState(""),
     [base, setBase] = useState(initialBase),
     [register, setRegister] = useState(false);
-  const [recovery, setRecovery] = useState<"reset" | "activate">();
+  const [activate, setActivate] = useState(false);
   const action = useAction();
   async function submit() {
     const endpoint = isNative ? validateBase(base) : "";
@@ -144,12 +143,11 @@ function Login({
           <p className="eyebrow">WELCOME TO FOCUSFLOW</p>
           <h1>{register ? "建立學生帳號" : "歡迎回來"}</h1>
           <p className="muted">登入 FocusFlow，開始你的學習旅程。</p>
-          {recovery ? (
-            <AccountRecovery
+          {activate ? (
+            <ActivateAccount
               api={new Api(isNative ? base : "")}
-              mode={recovery}
               onSession={(s) => onLogin(isNative ? validateBase(base) : "", s)}
-              back={() => setRecovery(undefined)}
+              back={() => setActivate(false)}
             />
           ) : (
             <>
@@ -207,7 +205,6 @@ function Login({
               >
                 {register ? "返回登入" : "學生自助註冊"}
               </button>
-              <div className="row wrap">
                 <button
                   className="link"
                   onClick={() => {
@@ -221,30 +218,11 @@ function Login({
                         return;
                       }
                     }
-                    setRecovery("reset");
-                  }}
-                >
-                  忘記密碼
-                </button>
-                <button
-                  className="link"
-                  onClick={() => {
-                    if (isNative) {
-                      try {
-                        validateBase(base);
-                      } catch (e) {
-                        void action.run(async () => {
-                          throw e;
-                        });
-                        return;
-                      }
-                    }
-                    setRecovery("activate");
+                    setActivate(true);
                   }}
                 >
                   啟用受邀帳號
                 </button>
-              </div>
             </>
           )}
           <p className="footnote">
@@ -661,7 +639,6 @@ function Workspace({
           { page: "shorts", title: "短影音牆", icon: Clapperboard },
           { page: "offline", title: "離線教材", icon: BookOpen },
           { page: "notes", title: "離線筆記", icon: BookOpen },
-          { page: "line", title: "LINE 助教", icon: Sparkles },
         ]
       : []),
     ...(user.role === "admin"
@@ -832,8 +809,6 @@ function Workspace({
             <FullProfile api={api} user={user} onUpdate={onUser} />
           ) : page === "reports" ? (
             <Reports api={api} user={user} />
-          ) : page === "line" && user.role === "student" ? (
-            <LineBinding api={api} />
           ) : page === "notes" && user.role === "student" ? (
             <Notes api={api} session={session} />
           ) : page === "offline" && user.role === "student" ? (

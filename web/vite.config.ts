@@ -15,7 +15,6 @@ export default defineConfig({
         "/admin",
         "/reports",
         "/web-media",
-        "/line",
       ].map((path) => [
         path,
         {

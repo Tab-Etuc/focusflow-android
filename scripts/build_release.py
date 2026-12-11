@@ -13,7 +13,7 @@ import zipfile
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api-url", required=True)
-    parser.add_argument("--version", default="1.0.1")
+    parser.add_argument("--version", default="1.0.2")
     args = parser.parse_args()
     url = urlsplit(args.api_url)
     if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment or url.path:

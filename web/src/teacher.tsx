@@ -244,7 +244,6 @@ function Enrollments({ api, root }: { api: Api; root: string }) {
 function Videos({ api, root }: { api: Api; root: string }) {
   const [title, setTitle] = useState(""),
     [file, setFile] = useState<File>(),
-    [youtube, setYoutube] = useState(""),
     [consent, setConsent] = useState(false),
     [percent, setPercent] = useState(0),
     [refresh, setRefresh] = useState(0);
@@ -261,9 +260,8 @@ function Videos({ api, root }: { api: Api; root: string }) {
               () =>
                 void action.run(async () => {
                   setPercent(0);
-                  const source = file
-                    ? { upload_id: await api.upload(root, file, setPercent) }
-                    : { youtube_url: youtube };
+                  if (!file) throw new Error("請選擇影片");
+                  const source = { upload_id: await api.upload(root, file, setPercent) };
                   const batch = await api.json<{ items: { error?: string }[] }>(
                     root + "/video-batches",
                     "POST",
@@ -272,7 +270,6 @@ function Videos({ api, root }: { api: Api; root: string }) {
                   if (batch.items[0]?.error)
                     throw new Error(batch.items[0].error);
                   setFile(undefined);
-                  setYoutube("");
                   setTitle("");
                   setRefresh((x) => x + 1);
                 }, "影片已加入處理佇列"),
@@ -288,13 +285,6 @@ function Videos({ api, root }: { api: Api; root: string }) {
               onChange={(e) => setFile(e.target.files?.[0])}
             />
           </label>
-          <Field
-            label="或 YouTube 網址"
-            value={youtube}
-            onChange={setYoutube}
-            required={false}
-            type="url"
-          />
           <label className="check">
             <input
               type="checkbox"
@@ -305,7 +295,7 @@ function Videos({ api, root }: { api: Api; root: string }) {
           </label>
           <Submit
             busy={action.busy}
-            disabled={!consent || (!file && !youtube) || (!!file && !!youtube)}
+            disabled={!consent || !file}
           >
             建立影片
           </Submit>
@@ -380,7 +370,6 @@ function Videos({ api, root }: { api: Api; root: string }) {
                     <Media
                       api={api}
                       path={root + "/videos/" + v.id + "/media"}
-                      youtube={v.youtube_id}
                     />
                   )}
                 </div>
@@ -607,7 +596,6 @@ function AssetPanel({
         <Media
           api={api}
           path={path + "/media"}
-          youtube={asset.youtube_id}
           vertical
         />
       )}
@@ -623,20 +611,6 @@ function AssetPanel({
           }
         >
           伺服器播放並送審
-        </button>
-      )}
-      {["queued", "upload_failed"].includes(asset.status) && (
-        <button
-          className="secondary"
-          disabled={action.busy}
-          onClick={() =>
-            void action.run(async () => {
-              await api.json(path + "/upload", "POST");
-              reload();
-            }, "影片已上傳")
-          }
-        >
-          上傳至 YouTube（不公開）
         </button>
       )}
       {asset.status === "uploaded" && (

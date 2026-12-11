@@ -40,12 +40,12 @@ def main():
             conn.executemany("INSERT INTO courses(id,owner_id,name,status,created_at,updated_at) VALUES(?,1,?,'published',?,?)",
                              [(i,f"Course {i}",now,now) for i in range(1,501)])
             conn.executemany("INSERT INTO enrollments VALUES(?,2,1,?,?)",[(i,now,now) for i in range(1,101)])
-            conn.executemany("INSERT INTO videos(id,owner_id,title,source_kind,source_key,youtube_id,status,duration_ms,created_at,updated_at) VALUES(?,1,?,'youtube',?,?,'completed',60000,?,?)",
-                             [(i,f"Fixture {i}",f"youtube:{i:011d}",f"{i:011d}",now,now) for i in range(1,101)])
+            conn.executemany("INSERT INTO videos(id,owner_id,title,source_key,storage_id,status,duration_ms,created_at,updated_at) VALUES(?,1,?,?,?,'completed',60000,?,?)",
+                             [(i,f"Fixture {i}",f"sha256:{i:064x}",f"{i:032x}",now,now) for i in range(1,101)])
             conn.executemany("INSERT INTO course_videos VALUES(?,?)",[(i,i) for i in range(1,101)])
             conn.executemany("INSERT INTO segments(video_id,start_ms,end_ms,text,terms,vector,model,dimension) VALUES(?,?,?,?,?,?,?,?)",
                              [(v,n*1000,(n+1)*1000,f"SQL fixture {n}","SQL fixture",bytes(16),"fixture",4) for v in range(1,101) for n in range(50)])
-        env={k:v for k,v in os.environ.items() if not k.startswith(("FOCUSFLOW_","LLM_","EMBEDDING_","LINE_","SMTP_","YOUTUBE_"))}
+        env={k:v for k,v in os.environ.items() if not k.startswith(("FOCUSFLOW_","LLM_","EMBEDDING_"))}
         env.update(FOCUSFLOW_DATA_DIR=str(directory),PYTHONPATH=str(root))
         with socket.socket() as probe:
             probe.bind(("127.0.0.1",0));port=probe.getsockname()[1]

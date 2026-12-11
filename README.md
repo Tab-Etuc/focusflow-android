@@ -6,6 +6,8 @@
 
 三角色工作台、課程影片與逐字稿、中文 BM25 + 向量 + RRF、教材引用與時間戳跳轉、串流問答、FAQ 快取、測驗、加密離線教材及筆記、AI 教學短影音生成與審核發布。
 
+**AI 互動教室（學生）**：預設 SQL JOIN 實驗可直接操作，老師與虛擬同學分幕講解；答錯後自動回到對應白板。任意主題可透過既有 LLM 生成三幕概念圖解與單選題（每人每日三次生成）。語音使用裝置提供的 Web Speech API；自由主題為生成式教材，需自行確認內容。範例及快速導覽不需模型請求。
+
 - [功能規格與驗收](REQUIREMENTS.md)
 - [前端與 APK 建置](docs/CROSS_PLATFORM.md)
 - [部署與操作](docs/DEPLOYMENT.md)
@@ -40,6 +42,7 @@ uv run python -m uvicorn backend.main:app --host 127.0.0.1 --port 8766
 ```bash
 uv run --extra worker pytest -q
 uv run --extra worker python -m scripts.run_web_smoke
+uv run --extra worker python -m scripts.run_classroom_smoke
 uv run --extra worker python -m scripts.run_android_smoke
 ```
 

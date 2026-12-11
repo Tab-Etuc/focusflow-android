@@ -342,6 +342,12 @@ CREATE TABLE IF NOT EXISTS quiz_usage (
     day TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS quiz_usage_day ON quiz_usage(day,user_id);
+CREATE TABLE IF NOT EXISTS classroom_usage (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS classroom_usage_day ON classroom_usage(day,user_id);
 CREATE TABLE IF NOT EXISTS quiz_attempts (
     id INTEGER PRIMARY KEY,
     quiz_id INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,

@@ -29,7 +29,7 @@ def main():
         shutil.copyfile(tutorial, media)
         env = {**os.environ, "FOCUSFLOW_DATA_DIR": str(seed),
                "FOCUSFLOW_UI_PASSWORD": uuid.uuid4().hex, "FOCUSFLOW_DEMO_MEDIA": str(media),
-               "FOCUSFLOW_UI_LIVE_QUIZ": "0"}
+               "FOCUSFLOW_UI_LIVE_QUIZ": os.getenv("FOCUSFLOW_UI_LIVE_QUIZ", "0")}
         env.pop("FOCUSFLOW_NATIVE_SMOKE", None)
         subprocess.run([sys.executable, "-m", "scripts.seed_smoke"], cwd=root, env=env, check=True, timeout=150)
         db = Database(seed)

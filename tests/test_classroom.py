@@ -36,8 +36,12 @@ def test_classroom_auth_validation_quota_and_independent_users(client):
     calls = []
 
     def generate(system, payload, schema_name, schema, max_tokens):
-        calls.append(payload)
+        calls.append(schema_name)
+        if schema_name == "classroom_review":
+            assert payload["lesson"] == model_response()
+            return {"supported": True, "issue": ""}
         assert schema_name == "classroom_lesson"
+        assert payload == body
         return model_response()
 
     configure(client, generate)
@@ -49,7 +53,7 @@ def test_classroom_auth_validation_quota_and_independent_users(client):
         assert response.json() == model_response()
     assert client.post(endpoint, headers=headers(student), json=body).status_code == 429
     assert client.post(endpoint, headers=headers(other), json=body).status_code == 200
-    assert calls == [body] * 4
+    assert calls == ["classroom_lesson", "classroom_review"] * 4
 
 
 def test_classroom_rejects_invalid_model_data_and_handles_provider_failure(client):
@@ -74,3 +78,40 @@ def test_classroom_rejects_invalid_model_data_and_handles_provider_failure(clien
     response = client.post(endpoint, headers=auth, json=body)
     assert response.status_code == 503
     assert response.json()["detail"]["code"] == "provider_timeout"
+
+
+def test_classroom_reviews_factual_errors_and_retries(client):
+    _, student = account(client)
+    endpoint = "/classroom/generate"
+    body = {"topic": "二分搜尋"}
+    calls = []
+
+    def generate(system, payload, schema_name, schema, max_tokens):
+        calls.append(schema_name)
+        if schema_name == "classroom_review":
+            if calls.count("classroom_review") == 1:
+                assert payload["lesson"]["scenes"][0]["nodes"][0]["detail"] == "無序也能二分搜尋"
+                return {"supported": False, "issue": "二分搜尋需要已排序的資料"}
+            return {"supported": True, "issue": ""}
+        lesson = model_response()
+        if len(calls) == 1:
+            lesson["scenes"][0]["nodes"][0]["detail"] = "無序也能二分搜尋"
+        else:
+            assert payload["review_feedback"] == "二分搜尋需要已排序的資料"
+        return lesson
+
+    configure(client, generate)
+    response = client.post(endpoint, headers=headers(student), json=body)
+    assert response.status_code == 200, response.text
+    assert response.json() == model_response()
+    assert calls == ["classroom_lesson", "classroom_review"] * 2
+
+    def always_rejected(system, payload, schema_name, schema, max_tokens):
+        if schema_name == "classroom_review":
+            return {"supported": False, "issue": "教材內容互相矛盾"}
+        return model_response()
+
+    configure(client, always_rejected)
+    response = client.post(endpoint, headers=headers(student), json=body)
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "classroom_generation_failed"

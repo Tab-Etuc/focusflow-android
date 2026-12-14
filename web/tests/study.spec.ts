@@ -27,6 +27,12 @@ test("live course assistant creates grounded learning materials, jumps to source
   await expect(answer.locator(".citation").first()).toBeVisible({timeout:90000});
   await answer.getByRole("button",{name:"白話解說",exact:true}).click();
   await expect(answer.locator(".study-explanation")).toBeVisible({timeout:90000});
+  await expect(page.getByRole("heading",{name:"你曾問過的片段"})).toBeVisible();
+  for (const mode of ["考前重點", "舉例理解"]) {
+    await answer.getByRole("button",{name:mode,exact:true}).click();
+    await expect(answer.getByRole("region",{name:mode}).locator(".study-explanation")).toBeVisible({timeout:90000});
+    await expect(answer.getByRole("region",{name:mode}).locator(".study-source-links button").first()).toBeVisible();
+  }
   await answer.getByRole("button",{name:"互動動畫",exact:true}).click();
   await expect(answer.locator(".study-visual").or(answer.locator(".study-error"))).toBeVisible({timeout:120000});
   expect(await answer.locator(".study-error").count(), await answer.locator(".study-artifact").innerText()).toBe(0);
@@ -52,6 +58,15 @@ test("live course assistant creates grounded learning materials, jumps to source
   await page.screenshot({path:"../data/releases/study-workspace-mobile.png",animations:"disabled",fullPage:true});
   await answer.getByRole("button",{name:"短講腳本",exact:true}).click();
   await expect(answer.locator(".study-scenes")).toBeVisible({timeout:90000});
+  await answer.getByRole("button",{name:"收起延伸教材"}).click();
+  await page.getByRole("button",{name:"SQL｜LEFT JOIN",exact:true}).click();
+  const short = page.locator(".study-context video");
+  await expect.poll(()=>short.evaluate(v=>(v as HTMLVideoElement).readyState)).toBeGreaterThan(0);
+  await short.evaluate(v=>(v as HTMLVideoElement).play());
+  await expect.poll(()=>short.evaluate(v=>(v as HTMLVideoElement).currentTime)).toBeGreaterThan(0);
+  await short.evaluate(v=>(v as HTMLVideoElement).pause());
+  await page.getByRole("button",{name:"SQL｜LEFT JOIN",exact:true}).click();
+  await expect(short).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -81,10 +96,52 @@ test("real interactive lab: Hanoi puzzle, sorting, binary search and an AI-gener
   await expect(canvas.locator(".lab-explain")).toContainText("比較");
   await page.locator(".lab-library").getByRole("button",{name:/二分搜尋/}).click();
   await expect(canvas.getByRole("img",{name:"二分搜尋動畫"})).toBeVisible();
+  await canvas.getByLabel("目標").selectOption("50");
+  const searchSlider=canvas.getByRole("slider",{name:"動畫進度"});
+  await searchSlider.fill((await searchSlider.getAttribute("max"))!);
+  await expect(canvas.locator(".lab-explain")).toContainText("沒有目標");
+  await page.locator(".lab-library").getByRole("button",{name:/SQL JOIN/}).click();
+  await canvas.getByRole("button",{name:"LEFT JOIN",exact:true}).click();
+  await expect(canvas.locator('[aria-label="查詢結果"]')).toContainText("NULL");
+  await canvas.getByRole("button",{name:"INNER JOIN",exact:true}).click();
+  await expect(canvas.locator('[aria-label="查詢結果"]')).not.toContainText("NULL");
   await page.getByLabel("想探索什麼？").fill("光合作用");
   await page.getByRole("button",{name:"生成互動教材"}).click();
   await expect(canvas.locator(".lab-diagram")).toBeVisible({timeout:120000});
   await canvas.locator(".lab-node").first().click();
   await expect(canvas.locator(".lab-explain b")).toBeVisible();
   await page.screenshot({path:"../data/releases/lab-generated.png",animations:"disabled",fullPage:true});
+});
+
+test("live LLM generates three source-backed quiz questions and grading works on retry", async ({page})=>{
+  test.skip(process.env.FOCUSFLOW_UI_LIVE_QUIZ!=="1", "Enable live quiz generation instead of the fixture");
+  await page.goto("/app/");
+  await page.getByLabel("Email",{exact:true}).fill("student@example.test");
+  await page.getByLabel("密碼",{exact:true}).fill(password!);
+  await page.getByRole("button",{name:"登入",exact:true}).click();
+  await page.getByRole("button",{name:"我的課程",exact:true}).first().click();
+  await page.getByRole("button",{name:/Synthetic SQL/}).click();
+  await page.getByRole("button",{name:/JOIN lesson/}).click();
+  const response = page.waitForResponse(r=>r.url().endsWith("/quiz") && r.request().method()==="POST");
+  await page.getByRole("button",{name:"產生三題練習"}).click();
+  const generated = await response;
+  expect(generated.status(), await generated.text()).toBe(200);
+  const quiz = await generated.json();
+  expect(quiz.questions).toHaveLength(3);
+  expect(quiz.questions.every((q:{options:string[]})=>q.options.length===4)).toBe(true);
+  const fields=page.locator(".quiz-question");
+  await expect(fields).toHaveCount(3);
+  for (let i=0;i<3;i++) await fields.nth(i).getByRole("radio").first().check();
+  const graded = page.waitForResponse(r=>r.url().endsWith("/grade") && r.request().method()==="POST");
+  await page.getByRole("button",{name:"提交測驗"}).click();
+  const grade = await (await graded).json();
+  expect(grade.items).toHaveLength(3);
+  await expect(page.locator(".grade strong")).toContainText(grade.score+" / 3");
+  await expect(fields.locator(".citation")).toHaveCount(3);
+  for (const item of grade.items) expect(item.citations[0].text).toContain("LEFT JOIN");
+  await page.getByRole("button",{name:"再練習一次"}).click();
+  for (let i=0;i<3;i++) await fields.nth(i).getByRole("radio").nth(grade.items[i].correct_index).check();
+  await page.getByRole("button",{name:"提交測驗"}).click();
+  await expect(page.locator(".grade strong")).toContainText("3 / 3");
+  console.log("Live quiz and verified correct options:", JSON.stringify(quiz.questions.map((q:{question:string;options:string[]}, i:number)=>({question:q.question,correct:q.options[grade.items[i].correct_index], explanation:grade.items[i].explanation}))));
 });

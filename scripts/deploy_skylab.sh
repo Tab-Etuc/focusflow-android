@@ -43,7 +43,7 @@ activate "$stage"
     --public-url "$origin" --ai-config "$config" --app-root "$app/current" --data-dir "$app/data/production"
 local_url=http://127.0.0.1:8766
 curl --fail --silent --show-error --retry 10 --retry-connrefused --max-time 5 "$local_url/health" \
-    | "$stage/.venv/bin/python" -c 'import json,sys; response=json.load(sys.stdin); sys.exit(0 if response == {"status":"ok","ai_configured":True} else 1)'
+    | "$stage/.venv/bin/python" -c 'import json,sys; response=json.load(sys.stdin); sys.exit(0 if response["status"] == "ok" and all(response["ai_configured"][key] for key in ("llm", "embedding")) else 1)'
 curl -fsS "$local_url/app/" >/dev/null
 curl -fsS -r 0-3 "$local_url/download.apk" | cmp - <(head -c 4 "$stage/data/releases/focusflow.apk")
 systemctl --user is-active "${units[@]}"

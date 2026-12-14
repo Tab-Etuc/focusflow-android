@@ -34,3 +34,12 @@ tailscale funnel status
 - 備份：`uv run --extra worker python -m scripts.backup_and_verify`，短暫停止本專案 API/Worker、SQLite 快照及媒體完整性檢查後重新啟動。
 - 隔離還原：`uv run --extra worker python -m scripts.restore_drill --backup data/backups/<timestamp>`。
 - 本次部署：2026-12-11，正式 HTTPS /app/、/download.apk、QR、匿名拒絕及 Android CORS 實測通過。新版 APK 3,036,832 bytes，正式 v2/v3 簽章、Web 資產逐檔一致。詳見 [CROSS_PLATFORM.md](CROSS_PLATFORM.md)。
+
+## SkyLab 正式環境
+
+SkyLab VM107 以專用的 `focusflow` 帳號執行 API、Worker 和 repository 專用的 GitHub Actions runner。API 監聽 `127.0.0.1:8766`。SkyLab 公開入口需為 `tab.focucflow.ai.skylab-tw.com` 提供受信任的 HTTPS 憑證，並將同一主機名稱的請求轉發到 VM 的 API。
+
+- `~/app/current` 指向本次部署的程式、Web 資產和簽章 APK。SQLite 與教材集中在 `~/app/data/production`。
+- 模型設定於 `~/.config/focusflow/model.env`，Android 簽章位於 `~/.config/focusflow-shared-signing/`。備份包含資料目錄和這兩份私人設定。
+- `main` 的 CI 通過後，部署工作在標籤為 `skylab-focusflow` 的 runner 上建置、簽署並切換版本。切換後檢查 API、網頁、APK Range 和 Worker 狀態。若檢查失敗，服務回到前一版程式並沿用既有資料目錄。
+- 完成公開入口切換後，使用正式網址驗證網頁、APK 下載和 Android 登入。舊環境上的資料寫入須於最終切換時停止，以免兩份 SQLite 資料各自更新。

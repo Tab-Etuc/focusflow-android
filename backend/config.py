@@ -26,7 +26,10 @@ class Settings:
         local = dotenv_values(".env")
         provider = dotenv_values(os.environ["FOCUSFLOW_AI_CONFIG"]) if os.getenv("FOCUSFLOW_AI_CONFIG") else {}
         def value(key, default=""):
-            return os.getenv(key) or local.get(key) or (provider.get("AI_" + key) if key.startswith(("LLM_", "EMBEDDING_")) else None) or default
+            provider_value = None
+            if key.startswith(("LLM_", "EMBEDDING_")):
+                provider_value = provider.get("AI_" + key) or provider.get(key)
+            return os.getenv(key) or local.get(key) or provider_value or default
 
         return cls(
             data_dir=Path(value("FOCUSFLOW_DATA_DIR", "./data")),

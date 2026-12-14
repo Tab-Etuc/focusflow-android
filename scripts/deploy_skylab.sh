@@ -18,6 +18,9 @@ cd "$stage"
 uv sync --locked --python 3.12 --extra worker --no-install-project
 uv run --no-sync pytest -q
 uv run --no-sync python -m scripts.build_release --api-url "$origin" --version "$1"
+mkdir -p "$app/data/backups"
+ln -s "$app/data/production" data/production
+ln -s "$app/data/backups" data/backups
 
 previous=$(readlink "$app/current" || true)
 activate() {

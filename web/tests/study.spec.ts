@@ -1,0 +1,90 @@
+import { test, expect } from "@playwright/test";
+
+const password = process.env.FOCUSFLOW_UI_PASSWORD;
+test.skip(!password, "Run scripts.run_web_smoke study.spec.ts against isolated backend");
+
+test("live course assistant creates grounded learning materials, jumps to sources, and shows published shorts", async ({ page }) => {
+  test.setTimeout(300000);
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.setViewportSize({width:1440,height:1000});
+  await page.goto("/app/");
+  await page.getByLabel("Email", {exact:true}).fill("student@example.test");
+  await page.getByLabel("密碼", {exact:true}).fill(password!);
+  await page.getByRole("button",{name:"登入",exact:true}).click();
+  await page.getByRole("button",{name:"我的課程",exact:true}).first().click();
+  await page.getByRole("button",{name:/Synthetic SQL/}).click();
+  await page.getByRole("button",{name:/JOIN lesson/}).click();
+  await expect(page.getByRole("heading",{name:"這部影片，這樣學。"})).toBeVisible();
+  await page.getByRole("button",{name:"生成影片導覽"}).click();
+  await expect(page.locator(".study-chapter").first()).toBeVisible({timeout:90000});
+  await page.locator(".study-chapter .study-source-links button").first().click();
+  await expect.poll(()=>page.locator("video").first().evaluate(v=>(v as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(2);
+  await expect(page.getByRole("heading",{name:"相關教學短影音"})).toBeVisible();
+  await page.getByLabel("問題（最多 50 字）").fill("LEFT JOIN 如何處理沒有配對的右表欄位？");
+  await page.getByRole("button",{name:"提問",exact:true}).click();
+  const answer = page.locator(".chat-message").last();
+  await expect(answer.locator(".citation").first()).toBeVisible({timeout:90000});
+  await answer.getByRole("button",{name:"白話解說",exact:true}).click();
+  await expect(answer.locator(".study-explanation")).toBeVisible({timeout:90000});
+  await answer.getByRole("button",{name:"互動動畫",exact:true}).click();
+  await expect(answer.locator(".study-visual").or(answer.locator(".study-error"))).toBeVisible({timeout:120000});
+  expect(await answer.locator(".study-error").count(), await answer.locator(".study-artifact").innerText()).toBe(0);
+  await expect(answer.locator(".study-visual")).toBeVisible();
+  const canvas=answer.locator(".lab-canvas");
+  const join=canvas.getByRole("button",{name:"LEFT JOIN",exact:true});
+  if(await join.isVisible()) {
+    await join.click();
+    await expect(canvas.locator('[aria-label="查詢結果"]')).toContainText("NULL");
+  } else {
+    await canvas.getByRole("button",{name:"下一步",exact:true}).click();
+    await expect(canvas.locator(".lab-step-chip")).toContainText("2");
+  }
+  await answer.locator(".lab-answers button").first().click();
+  await expect(answer.locator(".study-quiz-feedback")).toBeVisible();
+  await answer.locator(".study-source-links button").first().click();
+  await expect.poll(()=>page.locator("video").first().evaluate(v=>(v as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(2);
+  await answer.locator(".study-artifact").scrollIntoViewIfNeeded();
+  await page.screenshot({path:"../data/releases/study-workspace-desktop.png",animations:"disabled",fullPage:true});
+  await page.setViewportSize({width:393,height:852});
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
+  await answer.locator(".study-artifact").scrollIntoViewIfNeeded();
+  await page.screenshot({path:"../data/releases/study-workspace-mobile.png",animations:"disabled",fullPage:true});
+  await answer.getByRole("button",{name:"短講腳本",exact:true}).click();
+  await expect(answer.locator(".study-scenes")).toBeVisible({timeout:90000});
+  expect(errors).toEqual([]);
+});
+
+test("real interactive lab: Hanoi puzzle, sorting, binary search and an AI-generated diagram", async ({page})=>{
+  test.setTimeout(180000);
+  await page.goto("/app/");
+  await page.getByLabel("Email",{exact:true}).fill("student@example.test");
+  await page.getByLabel("密碼",{exact:true}).fill(password!);
+  await page.getByRole("button",{name:"登入",exact:true}).click();
+  await page.locator("nav").getByRole("button",{name:/互動實驗室/}).click();
+  await expect(page.getByRole("heading",{name:/讓知識動起來/})).toBeVisible();
+  const canvas=page.locator(".lab-canvas");
+  await canvas.getByRole("button",{name:"下一步",exact:true}).click();
+  await expect(canvas.locator(".lab-explain")).toContainText("第 1 步");
+  await canvas.getByRole("slider",{name:/動畫進度/}).fill("15");
+  await expect(canvas.locator(".lab-explain")).toContainText("完成！");
+  await canvas.getByRole("button",{name:"挑戰",exact:true}).click();
+  await canvas.getByRole("button",{name:"選擇 A 柱"}).click();
+  await canvas.getByRole("button",{name:"選擇 B 柱"}).click();
+  await canvas.getByRole("button",{name:"選擇 A 柱"}).click();
+  await canvas.getByRole("button",{name:"選擇 B 柱"}).click();
+  await expect(canvas.locator(".lab-explain")).toContainText("大圓盤不能放在小圓盤上");
+  await page.screenshot({path:"../data/releases/lab-hanoi.png",animations:"disabled",fullPage:true});
+  await page.locator(".lab-library").getByRole("button",{name:/氣泡排序/}).click();
+  await expect(canvas.getByRole("img",{name:"排序動畫"})).toBeVisible();
+  await canvas.getByRole("button",{name:"下一步",exact:true}).click();
+  await expect(canvas.locator(".lab-explain")).toContainText("比較");
+  await page.locator(".lab-library").getByRole("button",{name:/二分搜尋/}).click();
+  await expect(canvas.getByRole("img",{name:"二分搜尋動畫"})).toBeVisible();
+  await page.getByLabel("想探索什麼？").fill("光合作用");
+  await page.getByRole("button",{name:"生成互動教材"}).click();
+  await expect(canvas.locator(".lab-diagram")).toBeVisible({timeout:120000});
+  await canvas.locator(".lab-node").first().click();
+  await expect(canvas.locator(".lab-explain b")).toBeVisible();
+  await page.screenshot({path:"../data/releases/lab-generated.png",animations:"disabled",fullPage:true});
+});

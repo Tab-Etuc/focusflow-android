@@ -167,6 +167,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS conversations_user ON conversations(user_id,course_id,id);
+CREATE INDEX IF NOT EXISTS conversations_course ON conversations(course_id,user_id,id);
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -348,6 +349,27 @@ CREATE TABLE IF NOT EXISTS classroom_usage (
     day TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS classroom_usage_day ON classroom_usage(day,user_id);
+CREATE TABLE IF NOT EXISTS lab_usage (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lab_usage_day ON lab_usage(day,user_id);
+CREATE TABLE IF NOT EXISTS study_materials (
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    scope TEXT NOT NULL CHECK(scope IN ('message','video')),
+    scope_id INTEGER NOT NULL,
+    mode TEXT NOT NULL,
+    content TEXT NOT NULL,
+    PRIMARY KEY(course_id,revision,scope,scope_id,mode)
+);
+CREATE TRIGGER IF NOT EXISTS course_invalidate_study AFTER UPDATE OF revision ON courses WHEN old.revision!=new.revision BEGIN
+    DELETE FROM study_materials WHERE course_id=new.id;
+END;
+CREATE TRIGGER IF NOT EXISTS message_delete_study AFTER DELETE ON messages BEGIN
+    DELETE FROM study_materials WHERE scope='message' AND scope_id=old.id;
+END;
 CREATE TABLE IF NOT EXISTS quiz_attempts (
     id INTEGER PRIMARY KEY,
     quiz_id INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,

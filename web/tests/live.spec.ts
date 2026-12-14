@@ -50,7 +50,7 @@ test("desktop student: actual media, transcript, model answer, citation, grading
     .fill("LEFT JOIN keeps which table?");
   await page.getByRole("button", { name: "提問", exact: true }).click();
   const citation = page
-    .getByRole("button", { name: /JOIN lesson · 00:02/ })
+    .locator(".citation").filter({ hasText: "JOIN lesson" }).filter({ hasText: "00:02" })
     .first();
   await expect(citation).toBeVisible({ timeout: 150000 });
   await citation.click();

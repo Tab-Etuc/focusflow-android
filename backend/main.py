@@ -30,6 +30,8 @@ from backend.web_support import router as web_router
 from backend.offline import router as offline_router
 from backend.limits import RequestLimits
 from backend.classroom import router as classroom_router
+from backend.lab import router as lab_router
+from backend.study import router as study_router
 
 
 def create_app(settings: Settings | None = None):
@@ -71,6 +73,8 @@ def create_app(settings: Settings | None = None):
     app.include_router(web_router)
     app.include_router(offline_router)
     app.include_router(classroom_router)
+    app.include_router(lab_router)
+    app.include_router(study_router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, error):

@@ -80,7 +80,7 @@ test("record authentic desktop learning workflow", async ({ browser, baseURL }) 
       await page.getByRole("button", { name: "提問", exact: true }).click();
       const answer = page.locator(".answer").filter({ has: page.locator(".citations") }).first();
       await expect(answer).toContainText("左表", { timeout: 150000 });
-      const citation = answer.getByRole("button", { name: /JOIN lesson · 00:02/ }).first();
+      const citation = answer.locator(".citation").filter({hasText:"JOIN lesson"}).filter({hasText:"00:02"}).first();
       await expect(citation).toBeVisible();
       await citation.click();
       await expect.poll(() => page.locator("video").evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(2);

@@ -18,6 +18,8 @@ class Settings:
     embedding_url: str = ""
     embedding_model: str = ""
     embedding_key: str = field(default="", repr=False)
+    lab_daily_generations: int = 30
+    lab_total_generations: int = 600
 
     @classmethod
     def from_env(cls):
@@ -38,4 +40,6 @@ class Settings:
             embedding_url=value("EMBEDDING_BASE_URL"),
             embedding_model=value("EMBEDDING_MODEL"),
             embedding_key=value("EMBEDDING_API_KEY"),
+            lab_daily_generations=int(value("FOCUSFLOW_LAB_DAILY_GENERATIONS", "30")),
+            lab_total_generations=int(value("FOCUSFLOW_LAB_TOTAL_GENERATIONS", "600")),
         )

@@ -67,7 +67,8 @@ def main():
                 else:
                     raise RuntimeError("Web smoke API did not start")
                 worker = subprocess.Popen([sys.executable,"-m","backend.worker"],cwd=root,env=env,stdout=worker_log,stderr=subprocess.STDOUT)
-                command = ["npm", "run", "test:e2e", "--", "demo.spec.ts" if env.get("FOCUSFLOW_DEMO_OUTPUT") else "live.spec.ts"]
+                spec = sys.argv[1] if len(sys.argv) > 1 else ("demo.spec.ts" if env.get("FOCUSFLOW_DEMO_OUTPUT") else "live.spec.ts")
+                command = ["npm", "run", "test:e2e", "--", spec]
                 subprocess.run(command, cwd=root/"web", env=env, check=True, timeout=650)
             finally:
                 for process in (worker,server):

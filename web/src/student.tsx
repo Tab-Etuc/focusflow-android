@@ -8,6 +8,7 @@ import {
   PlayCircle,
   Sparkles,
   Target,
+  Clock3,
 } from "lucide-react";
 import {
   Api,
@@ -36,6 +37,7 @@ import { Media, type Seek } from "./media";
 import { OfflineDownload } from "./offline";
 import { recognizeVoice, voiceAvailable } from "./device";
 import type { Session } from "./api";
+import { StudyTools, VideoStudy } from "./study";
 
 type Transcript = Pick<Citation, "id" | "start_ms" | "end_ms" | "text">;
 export function CourseGrid({
@@ -185,11 +187,9 @@ function Citations({
       <small>相關教材片段 · {items.length}</small>
       {items.map((c) => (
         <button className="citation" key={c.id} onClick={() => choose(c)}>
-          <PlayCircle size={18} />
+          <div className="citation-time"><PlayCircle size={16}/><b>{stamp(c.start_ms)}</b><small>– {stamp(c.end_ms)}</small></div>
           <div>
-            <strong>
-              {c.title} · {stamp(c.start_ms)}
-            </strong>
+            <strong>{c.title}</strong>
             <p>{c.text}</p>
           </div>
           <ChevronRight size={16} />
@@ -320,10 +320,12 @@ function ChatPanel({
   api,
   root,
   choose,
+  onAnswered,
 }: {
   api: Api;
   root: string;
   choose: (c: Citation) => void;
+  onAnswered: () => void;
 }) {
   const conversations = useLoad(
     (signal) =>
@@ -430,6 +432,7 @@ function ChatPanel({
         );
         setQuestion("");
         retry.current = null;
+        onAnswered();
       } finally {
         setSubmitted("");
         setPreview("");
@@ -501,6 +504,7 @@ function ChatPanel({
                 {m.error && " · " + m.error}
               </p>
               <Citations items={m.citations} choose={choose} />
+              {selected !== undefined && <StudyTools key={m.id+":"+m.attempt} api={api} root={root} conversation={selected} message={m} choose={choose}/>}
               {m.status === "failed" && m.attempt < 3 && (
                 <button
                   className="secondary"
@@ -519,6 +523,7 @@ function ChatPanel({
                       setMessages((old) =>
                         old.map((item) => (item.id === m.id ? next : item)),
                       );
+                      onAnswered();
                     })
                   }
                 >
@@ -635,6 +640,7 @@ export function Lesson({
   const [segments, setSegments] = useState<Transcript[]>([]),
     [cursor, setCursor] = useState<number | string | null>();
   const mediaAction = useAction();
+  const [contextRevision, setContextRevision] = useState(0);
   useEffect(() => {
     if (transcript.data) {
       setSegments(transcript.data.items);
@@ -666,7 +672,8 @@ export function Lesson({
         back={back}
       />
       <Feedback error={mediaAction.error} />
-      <div className="lesson-layout">
+      <div className="study-workspace-banner"><span><Sparkles size={16}/> FOCUSFLOW · AI LEARNING STUDIO</span><div><span><PlayCircle size={15}/> 原始課程</span><span><Clock3 size={15}/> 時間碼回溯</span><span><Sparkles size={15}/> 互動複習</span></div></div>
+      <div className="lesson-layout study-workspace">
         <div className="stack">
           <Card title="課程影片">
             <Media
@@ -690,6 +697,7 @@ export function Lesson({
               course={course.id}
               video={video.id}
             />
+          <VideoStudy key={path} api={api} path={path} root={root} choose={choose} contextRevision={contextRevision}/>
           <Card title="同步逐字稿">
             <Feedback error={transcript.error} busy={transcript.loading} />
             {segments.length === 0 && <Empty>尚無逐字稿</Empty>}
@@ -741,7 +749,7 @@ export function Lesson({
           </Card>
           <QuizPanel api={api} path={path} choose={choose} />
         </div>
-        <ChatPanel api={api} root={root} choose={choose} />
+        <ChatPanel api={api} root={root} choose={choose} onAnswered={()=>setContextRevision(n=>n+1)} />
       </div>
     </>
   );

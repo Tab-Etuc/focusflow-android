@@ -94,7 +94,7 @@ def main():
                 script_id=conn.execute("INSERT INTO short_scripts(course_id,owner_id,topic,status,current_version,created_at) VALUES(?,?,?,'approved',1,?)",
                                        (course_id,owner,SCRIPT["title"],now)).lastrowid
                 script={**SCRIPT,"scenes":[{**scene,"visual":"課程重點","cited_ids":[segment]} for scene in SCRIPT["scenes"]]}
-                evidence=[{"id":segment,"title":"JOIN lesson","start_ms":2000,
+                evidence=[{"id":segment,"video_id":video,"title":"JOIN lesson","start_ms":2000,"end_ms":15000,
                            "text":"LEFT JOIN 保留左表所有資料列，沒有配對的右表欄位填入 NULL。"}]
                 conn.execute("INSERT INTO short_versions(script_id,version,revision,evidence,content,feedback,actor_id,created_at) VALUES(?,?,?,?,?,?,?,?)",
                              (script_id,1,revision,json.dumps(evidence,ensure_ascii=False),json.dumps(script,ensure_ascii=False),"",owner,now))

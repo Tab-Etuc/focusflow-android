@@ -45,6 +45,7 @@ import {
 } from "./ui";
 import { CourseGrid, StudentCourse, Lesson, ShortsWall } from "./student";
 import { Classroom } from "./classroom";
+import { InteractiveLab } from "./lab";
 import { ManageCourses, ManageCourse } from "./teacher";
 import {
   ActivateAccount,
@@ -643,6 +644,7 @@ function Workspace({
     },
     ...(user.role === "student"
       ? [
+          { page: "lab", title: "AI 互動實驗室", icon: Activity },
           { page: "classroom", title: "AI 互動教室", icon: Sparkles },
           { page: "shorts", title: "短影音牆", icon: Clapperboard },
           { page: "offline", title: "離線教材", icon: BookOpen },
@@ -786,6 +788,8 @@ function Workspace({
             ) : (
               <ManageCourses api={api} choose={choose} />
             )
+          ) : page === "lab" && user.role === "student" ? (
+            <InteractiveLab api={api} />
           ) : page === "classroom" && user.role === "student" ? (
             <Classroom api={api} />
           ) : page === "shorts" && user.role === "student" ? (

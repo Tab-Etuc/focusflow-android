@@ -122,7 +122,7 @@ const enrollments = [
   { id: 2, course: "程式設計" },
 ];
 
-function JoinBoard({
+export function JoinBoard({
   left,
   setLeft,
   remediate,

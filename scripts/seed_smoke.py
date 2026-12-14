@@ -69,6 +69,27 @@ def main():
         response.raise_for_status()
         assert response.json()["status"]=="completed",response.json()
         course_id=int(root.split("/")[-1])
+        if os.getenv("FOCUSFLOW_UI_EDGE_VIDEOS") == "1":
+            # A second video with unrelated evidence and a different timestamp
+            # exercises navigation via cross-video answer citations.
+            second_path=settings.data_dir/"second.mp4"
+            subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-nostdin","-v","error","-f","lavfi","-i",
+                            "color=c=blue:size=640x360:rate=24:duration=20","-c:v","libx264",
+                            "-threads","2","-pix_fmt","yuv420p","-y",str(second_path)],check=True,timeout=30)
+            second_data=second_path.read_bytes()
+            second_path.unlink()
+            response=client.post(root+"/uploads",headers=teacher,json={"filename":"second.mp4","size":len(second_data)})
+            response.raise_for_status()
+            second_upload=response.json()["id"]
+            client.put(root+f"/uploads/{second_upload}/chunks?offset=0",headers=teacher,content=second_data).raise_for_status()
+            response=client.post(root+"/video-batches",headers=teacher,json={"items":[{"title":"Binary search lesson","upload_id":second_upload,"authorized":True}]})
+            response.raise_for_status()
+            second=response.json()["items"][0]["video_id"]
+            client.put(root+f"/videos/{second}/captions",headers=teacher,
+                       json={"content":"WEBVTT\n\n00:00:12.000 --> 00:00:19.000\n二分搜尋需要已排序的資料，每次比較中間元素並縮小搜尋範圍。\n",
+                             "duration_ms":20000}).raise_for_status()
+            assert process_one(client.app.state.db,settings,client.app.state.ai,Transcriber())
+            assert client.get(root+f"/videos/{second}",headers=student).json()["status"]=="completed"
         # Deterministic, source-supported cached quiz for UI grading coverage.
         # Set FOCUSFLOW_UI_LIVE_QUIZ=1 to test provider generation independently.
         if os.getenv("FOCUSFLOW_UI_LIVE_QUIZ") != "1":

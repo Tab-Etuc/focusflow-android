@@ -100,9 +100,32 @@ test("media grant renewal retries transient failure and preserves playback posit
   await expect.poll(()=>video.evaluate(v=>(v as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(2);
   await video.evaluate(v=>{(v as HTMLVideoElement).currentTime=8;});
   await expect.poll(()=>video.evaluate(v=>(v as HTMLVideoElement).currentTime)).toBeCloseTo(8,1);
-  await expect.poll(()=>grants,{timeout:20000}).toBeGreaterThanOrEqual(2);
-  await expect.poll(()=>video.evaluate(v=>({ready:(v as HTMLVideoElement).readyState,seek:(v as HTMLVideoElement).seeking}))).toMatchObject({seek:false});
+  const previousSrc=await video.evaluate(v=>(v as HTMLVideoElement).currentSrc);
+  await expect.poll(()=>grants,{timeout:20000}).toBeGreaterThanOrEqual(3);
+  await expect.poll(()=>video.evaluate(v=>(v as HTMLVideoElement).currentSrc)).not.toBe(previousSrc);
+  await expect.poll(()=>video.evaluate(v=>(v as HTMLVideoElement).readyState)).toBeGreaterThan(0);
+  await expect.poll(()=>video.evaluate(v=>(v as HTMLVideoElement).seeking)).toBe(false);
   await expect.poll(()=>video.evaluate(v=>(v as HTMLVideoElement).currentTime),{timeout:5000}).toBeCloseTo(8,0);
+});
+
+test("cross-video citations switch player and transcript to the referenced lesson", async ({page})=>{
+  test.skip(process.env.FOCUSFLOW_UI_EDGE_VIDEOS!=="1","Requires the second indexed video");
+  await login(page);
+  await lesson(page);
+  const original=page.locator("video").first();
+  await expect.poll(()=>original.evaluate(v=>(v as HTMLVideoElement).readyState)).toBeGreaterThan(0);
+  await original.evaluate(v=>{(v as HTMLVideoElement).currentTime=8;});
+  await page.getByRole("button",{name:"新對話",exact:true}).click();
+  await page.getByLabel("問題（最多 50 字）").fill("二分搜尋需要什麼條件？");
+  await page.getByRole("button",{name:"提問",exact:true}).click();
+  const citation=page.locator(".chat-history .citation").filter({hasText:"Binary search lesson"}).first();
+  await expect(citation).toBeVisible({timeout:90000});
+  await citation.click();
+  await expect(page.getByRole("heading",{name:"Binary search lesson",exact:true})).toBeVisible();
+  await expect(page.locator(".transcript")).toContainText("二分搜尋需要已排序的資料");
+  await expect(page.locator(".transcript")).not.toContainText("LEFT JOIN");
+  await expect.poll(()=>page.locator("video").first().evaluate(v=>(v as HTMLVideoElement).readyState)).toBeGreaterThan(0);
+  await expect.poll(()=>page.locator("video").first().evaluate(v=>(v as HTMLVideoElement).currentTime)).toBeCloseTo(12,0);
 });
 
 test("after more than thirty conversations, newest opens and earlier history is reachable", async ({page})=>{

@@ -67,8 +67,11 @@ def main():
                 else:
                     raise RuntimeError("Web smoke API did not start")
                 worker = subprocess.Popen([sys.executable,"-m","backend.worker"],cwd=root,env=env,stdout=worker_log,stderr=subprocess.STDOUT)
-                spec = sys.argv[1] if len(sys.argv) > 1 else ("demo.spec.ts" if env.get("FOCUSFLOW_DEMO_OUTPUT") else "live.spec.ts")
-                command = ["npm", "run", "test:e2e", "--", spec]
+                specs = sys.argv[1:] or ["demo.spec.ts" if env.get("FOCUSFLOW_DEMO_OUTPUT") else "live.spec.ts"]
+                # Playwright clears its output directory at startup; concurrent
+                # smoke runs must not share it.
+                output = release / "web-smoke-results" / directory.name
+                command = ["npm", "run", "test:e2e", "--", *specs, "--output", str(output)]
                 subprocess.run(command, cwd=root/"web", env=env, check=True, timeout=650)
             finally:
                 for process in (worker,server):

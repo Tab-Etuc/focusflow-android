@@ -145,6 +145,11 @@ const errors: Record<string, string> = {
   session_invalid: "登入已過期",
   course_not_found: "課程不存在或沒有權限",
   daily_limit_reached: "今日提問額度已用完",
+  question_quota_exceeded: "提問額度已用完",
+  conversation_busy: "這個對話還在生成答案，請稍後再試",
+  request_expired: "先前的回答已逾時，請重新回答",
+  message_not_retryable: "目前無法重新回答，請重新整理對話",
+  course_content_changed: "課程教材已更新，請重新提問",
   course_changed: "課程內容已更新，請重新整理",
   script_not_approved: "請先核准腳本",
   video_tts_failed: "語音服務暫時無法使用",
@@ -347,6 +352,7 @@ export class Api {
     }
   }
 }
+export const errorLabel = (code: string) => errors[code] || code;
 export function errorText(error: unknown) {
   return error instanceof Error ? error.message : "操作失敗";
 }
@@ -364,6 +370,7 @@ export const labels: Record<string, string> = {
   approved: "已核准",
   uploaded: "待審核",
   pending: "等待生成",
+  stale: "教材已更新，請重新提問",
   rendering: "生成中",
   rejected: "已退回",
   abandoned: "已放棄",

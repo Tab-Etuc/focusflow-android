@@ -1,8 +1,10 @@
+import time
 from types import SimpleNamespace
 
 import numpy as np
 
 from backend.ai import ProviderError
+from backend.qa import Question, _begin, run_message
 from backend.worker import process_one, Transcriber
 from test_courses import create
 from test_processing import create_video, caption
@@ -138,7 +140,6 @@ def test_retry_refuses_parallel_message_in_same_conversation(client):
     ai.mode="invalid"
     failed=ask(client,student,course,conv).json()
     assert failed["status"]=="failed"
-    from backend.qa import _begin, Question
     state=client.app.state
     with state.db.connect() as conn:
         actor=dict(conn.execute("SELECT id,name,email,role FROM users WHERE role='student'").fetchone())
@@ -174,3 +175,37 @@ def test_history_newest_first_and_backward_keyset_pagination(client):
     assert older["next_cursor"] is None
     _, outsider = account(client)
     assert client.get(endpoint, params={"before": 0}, headers=headers(outsider)).status_code == 404
+
+
+def test_pending_message_recovers_after_reconnect_and_timeout(client):
+    ai, teacher, student, course = prepare(client)
+    auth = headers(student)
+    conv = conversation(client, student, course)
+    state = client.app.state
+    with state.db.connect() as conn:
+        actor = dict(conn.execute("SELECT id,name,email,role FROM users WHERE role='student'").fetchone())
+    body = Question(question="LEFT JOIN 保留哪張表？", request_id="reconnect-request")
+    identifier, created = _begin(state.db, state.settings, actor, course, conv, body)
+    assert created
+    endpoint = f"/courses/{course}/conversations/{conv}/messages/{identifier}"
+    assert client.get(endpoint, headers=auth).json()["status"] == "pending"
+    _, outsider = account(client)
+    assert client.get(endpoint, headers=headers(outsider)).status_code == 404
+    result = run_message(state.db, ai, actor, course, conv, identifier)
+    assert client.get(endpoint, headers=auth).json() == result
+    assert result["status"] == "answered"
+
+    second = Question(question="JOIN 如何處理空值？", request_id="expired-request")
+    expired, created = _begin(state.db, state.settings, actor, course, conv, second)
+    assert created
+    with state.db.transaction() as conn:
+        conn.execute("UPDATE messages SET updated_at=? WHERE id=?", (int(time.time())-301, expired))
+    old_path = f"/courses/{course}/conversations/{conv}/messages/{expired}"
+    assert client.get(old_path, headers=auth).json()["status"] == "failed"
+    assert client.get(old_path, headers=auth).json()["error"] == "request_expired"
+    assert ask(client, student, course, conv, second.question, second.request_id).json()["status"] == "failed"
+    recovered = client.post(old_path+"/retry", headers=auth).json()
+    assert recovered["status"] == "answered"
+    assert recovered["attempt"] == 2
+    with state.db.connect() as conn:
+        assert conn.execute("SELECT count(*) FROM question_usage").fetchone()[0] == 2

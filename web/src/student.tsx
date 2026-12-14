@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import {
   Api,
+  ApiError,
+  errorLabel,
   Course,
   Video,
   Citation,
@@ -350,6 +352,11 @@ function ChatPanel({
     [hasOlder, setHasOlder] = useState(false);
   const [messageCursor, setMessageCursor] = useState<number | undefined>();
   const request = useRef<AbortController | null>(null);
+  const historyRef = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
+  const prependPosition = useRef<{height:number; top:number} | null>(null);
+  const answeredCallback = useRef(onAnswered);
+  answeredCallback.current = onAnswered;
   const retry = useRef<{
     question: string;
     id: string;
@@ -366,6 +373,8 @@ function ChatPanel({
       setSelected(conversations.data.items[0]?.id ?? null);
   }, [selected, conversations.data]);
   useEffect(() => {
+    followLatest.current = true;
+    prependPosition.current = null;
     setMessages([]);
     setMessageCursor(undefined);
     setHasOlder(false);
@@ -407,6 +416,48 @@ function ChatPanel({
     return () => controller.abort();
   }, [api, root, selected]);
   useEffect(() => () => request.current?.abort(), []);
+  const pendingId = messages.find(m => m.status === "pending")?.id;
+  useEffect(() => {
+    if (pendingId == null || selected == null) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const message = await api.json<Message>(
+          root + "/conversations/" + selected + "/messages/" + pendingId,
+          "GET", undefined, controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        setLoadError("");
+        if (message.status !== "pending") {
+          setMessages(old => old.map(m => m.id === message.id ? message : m));
+          answeredCallback.current();
+          return;
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        if (err instanceof ApiError && [401, 403, 404].includes(err.status)) {
+          setLoadError(err.message);
+          return;
+        }
+      }
+      timer = setTimeout(poll, 2000);
+    }
+    timer = setTimeout(poll, 1000);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [api, root, selected, pendingId]);
+
+  useEffect(() => {
+    const element = historyRef.current;
+    if (!element) return;
+    if (prependPosition.current !== null) {
+      element.scrollTop = prependPosition.current.top + element.scrollHeight - prependPosition.current.height;
+      prependPosition.current = null;
+    } else if (followLatest.current) {
+      element.scrollTop = element.scrollHeight;
+    }
+  }, [messages, submitted, preview, loadingHistory]);
+
   async function createConversation() {
     const created = await api.json<{ id: number }>(root + "/conversations", "POST");
     // Preserve loaded history while refreshing the newest page.
@@ -418,7 +469,7 @@ function ChatPanel({
   const submit = () =>
     void action.run(async () => {
       const text = question.trim();
-      if (!text) return;
+      if (!text || pendingId != null) return;
       let id = selected;
       if (!id) id = await createConversation();
       const pending = retry.current;
@@ -427,6 +478,7 @@ function ChatPanel({
           ? pending.id
           : crypto.randomUUID();
       retry.current = { question: text, id: requestId, conversation: id };
+      followLatest.current = true;
       setSubmitted(text);
       setPreview("");
       const controller = new AbortController();
@@ -506,7 +558,10 @@ function ChatPanel({
           載入較早對話
         </button>
       )}
-      <div className="chat-history">
+      <div className="chat-history" ref={historyRef} onScroll={e => {
+        const element = e.currentTarget;
+        followLatest.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
+      }}>
         {!messages.length && !submitted && !loadingHistory && (
           <Empty>試著問「LEFT JOIN 保留哪一張表？」</Empty>
         )}
@@ -521,8 +576,8 @@ function ChatPanel({
                 <Sparkles size={16} /> FocusFlow AI
               </strong>
               <p>
-                <AnswerText text={m.answer || label(m.status)} />
-                {m.error && " · " + m.error}
+                <AnswerText text={m.answer || (m.status === "pending" ? "正在生成回答…" : label(m.status))} />
+                {m.error && " · " + errorLabel(m.error)}
               </p>
               <Citations items={m.citations} choose={choose} />
               {selected != null && <StudyTools key={m.id+":"+m.attempt} api={api} root={root} conversation={selected} message={m} choose={choose}/>}
@@ -578,6 +633,8 @@ function ChatPanel({
                 messageCursor,
                 "before",
               );
+              const history = historyRef.current;
+              prependPosition.current = history ? {height:history.scrollHeight, top:history.scrollTop} : null;
               setMessages((old) =>
                 [
                   ...old,
@@ -625,7 +682,7 @@ function ChatPanel({
               語音提問
             </button>
           )}
-          <Submit busy={action.busy} disabled={!question.trim()}>
+          <Submit busy={action.busy} disabled={!question.trim() || pendingId != null}>
             提問 <MessageCircle size={17} />
           </Submit>
         </div>

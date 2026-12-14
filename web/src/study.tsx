@@ -40,9 +40,9 @@ export function StudyTools({api,root,conversation,message,choose}:{api:Api;root:
   const [busy,setBusy]=useState<Mode|null>(null);
   const [error,setError]=useState("");
   if(!["answered","partial"].includes(message.status)||!message.citations.length)return null;
-  async function open(mode:Mode){
+  async function open(mode:Mode,retry=false){
     if(busy)return;
-    if(selected===mode){setSelected(null);return;}
+    if(selected===mode&&!retry){setSelected(null);return;}
     setSelected(mode);setError("");
     if(results[mode])return;
     setBusy(mode);
@@ -59,7 +59,7 @@ export function StudyTools({api,root,conversation,message,choose}:{api:Api;root:
     {selected&&<section className="study-artifact" aria-label={active?.label}>
       <header><span>{active&&<active.icon size={16}/>} {active?.label}</span><button type="button" aria-label="收起延伸教材" onClick={()=>setSelected(null)}><X size={17}/></button></header>
       {busy===selected&&<div className="study-wait" role="status"><Loader2 className="lab-spin" size={23}/><div><b>正在設計教材</b><p>生成內容並核對影片證據</p></div></div>}
-      {error&&!busy&&<div className="study-error" role="alert">{error}<button onClick={()=>{setSelected(null);}}>關閉後重試</button></div>}
+      {error&&!busy&&<div className="study-error" role="alert">{error}<button type="button" onClick={()=>void open(selected,true)}>重新生成</button></div>}
       {result&&<div className="study-material">
         {selected==="visual"?<><h3>{(result.content as Artifact).title}</h3><p>{(result.content as Artifact).overview}</p><Visual key={message.id+":"+selected} artifact={result.content as Artifact}/><SourceLinks items={result.citations} choose={choose}/></>:
          selected==="short"?<><div className="study-story-intro"><Clapperboard size={24}/><div><h3>{(result.content as Story).title}</h3><p>{(result.content as Story).hook}</p></div></div>

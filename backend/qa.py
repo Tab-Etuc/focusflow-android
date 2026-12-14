@@ -77,14 +77,14 @@ def _begin(db,settings,actor,course_id,conversation_id,body):
     with db.transaction() as conn:
         actor=student_actor(conn,actor["id"])
         course,_=conversation(conn,actor,course_id,conversation_id)
+        conn.execute("UPDATE messages SET status='failed',error='request_expired',updated_at=? WHERE conversation_id=? AND status='pending' AND updated_at<?",
+                     (now,conversation_id,now-300))
         previous=conn.execute("SELECT id,question FROM messages WHERE conversation_id=? AND request_id=?",
                               (conversation_id,body.request_id)).fetchone()
         if previous:
             if previous["question"]!=body.question:
                 raise HTTPException(409,{"code":"request_id_conflict"})
             return previous["id"],False
-        conn.execute("UPDATE messages SET status='failed',error='request_expired',updated_at=? WHERE conversation_id=? AND status='pending' AND updated_at<?",
-                     (now,conversation_id,now-300))
         if conn.execute("SELECT 1 FROM messages WHERE conversation_id=? AND status='pending' LIMIT 1",(conversation_id,)).fetchone():
             raise HTTPException(409,{"code":"conversation_busy"})
         identifier=conn.execute(
@@ -132,6 +132,8 @@ def _cache_hit(rows,question,vector=None):
 def _public(message,revision,evidence):
     if message["revision"]!=revision:
         return {"id":message["id"],"question":message["question"],"status":"stale","answer":None,"citations":[],"error":"course_content_changed","attempt":message["attempt"]}
+    if message["status"]=="pending" and int(time.time())-message["updated_at"]>300:
+        return {"id":message["id"],"question":message["question"],"status":"failed","answer":None,"citations":[],"error":"request_expired","attempt":message["attempt"]}
     identifiers=json.loads(message["citation_ids"])
     return {"id":message["id"],"question":message["question"],"status":message["status"],"answer":message["answer"],
             "citations":[evidence[i] for i in identifiers if i in evidence],"error":message["error"],"attempt":message["attempt"]}
@@ -290,6 +292,12 @@ def list_messages(
         identifiers=[identifier for row in rows[:limit] if row["revision"]==course["revision"] for identifier in json.loads(row["citation_ids"])]
         evidence=citation_map(conn,course_id,identifiers)
     return {"items":[_public(row,course["revision"],evidence) for row in rows[:limit]],"next_cursor":rows[limit-1]["id"] if len(rows)>limit else None}
+
+
+@router.get("/conversations/{conversation_id}/messages/{identifier}")
+def get_message(course_id: int, conversation_id: int, identifier: int, request: Request,
+                user=Depends(require_role("student"))):
+    return message_result(request.app.state.db, user, course_id, conversation_id, identifier)
 
 
 @router.post("/conversations/{conversation_id}/messages")

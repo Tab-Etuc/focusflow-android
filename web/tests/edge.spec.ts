@@ -153,3 +153,66 @@ test("after more than thirty conversations, newest opens and earlier history is 
   await expect.poll(async()=>Number(await chat.inputValue())).toBeGreaterThan(ids.at(-1)!);
   await expect(chat.locator("option:checked")).toContainText("對話 #");
 });
+
+test("recover pending streaming result, avoid duplicated questions, and retry failed study generation", async ({page})=>{
+  await login(page);
+  await lesson(page);
+  await page.getByRole("button",{name:"新對話",exact:true}).click();
+  let sent=0, recovered=0;
+  await page.route("**/messages/stream",async route=>{
+    sent++;
+    const response=await route.fetch();
+    const lines=(await response.text()).trim().split("\n").map(line=>JSON.parse(line));
+    const final=lines.find(event=>event.type==="final");
+    expect(final.message.status).toBe("answered");
+    // Reproduce a reconnect that initially sees the already-registered message as pending.
+    await route.fulfill({response,body:JSON.stringify({type:"final",message:{...final.message,status:"pending",answer:null,citations:[]}})+"\n"});
+  });
+  page.on("response",response=>{
+    if (/\/messages\/\d+$/.test(new URL(response.url()).pathname) && response.request().method()==="GET" && response.ok()) recovered++;
+  });
+  await page.getByLabel("問題（最多 50 字）").fill("LEFT JOIN 保留哪張表？");
+  await page.getByRole("button",{name:"提問",exact:true}).click();
+  await expect(page.locator(".chat-history .citation").first()).toBeVisible({timeout:90000});
+  expect(sent).toBe(1);
+  expect(recovered).toBeGreaterThan(0);
+  await expect(page.locator(".question-bubble")).toHaveCount(1);
+  let failures=0;
+  await page.route("**/study/plain",async route=>{
+    if(failures++===0) await route.fulfill({status:503,json:{detail:{code:"provider_unavailable"}}});
+    else await route.continue();
+  });
+  await page.getByRole("button",{name:"白話解說",exact:true}).click();
+  await expect(page.locator(".study-error")).toContainText("AI 服務暫時無法連線");
+  await page.getByRole("button",{name:"重新生成",exact:true}).click();
+  await expect(page.locator(".study-explanation")).toBeVisible({timeout:90000});
+  expect(failures).toBe(2);
+});
+
+test("long conversations open at the latest answer and keep earlier history available", async ({page})=>{
+  const auth=await page.request.post("/auth/login",{data:{email:"student@example.test",password,role:"student"}});
+  expect(auth.ok()).toBe(true);
+  const headers={Authorization:"Bearer "+(await auth.json()).access_token};
+  const courses=await page.request.get("/courses",{headers});
+  const id=(await courses.json()).items[0].id;
+  const endpoint="/courses/"+id+"/conversations";
+  const created=await page.request.post(endpoint,{headers});
+  const conv=(await created.json()).id;
+  // Generate one real answer, then replicate it in a browser history fixture
+  // to test scrolling without exhausting the real LLM question quota.
+  const actual=await page.request.post(endpoint+"/"+conv+"/messages",{headers,data:{question:"LEFT JOIN 是什麼？"}});
+  const answer=await actual.json();
+  expect(answer.status).toBe("answered");
+  await page.route("**/conversations/"+conv+"/messages?before=0",async route=>{
+    const result=await route.fetch();
+    await route.fulfill({response:result,json:{items:Array.from({length:12},(_,i)=>({...answer,id:answer.id+i,question:"測試長對話 "+(i+1)})).reverse(),next_cursor:null}});
+  });
+  await login(page);
+  await lesson(page);
+  await expect(page.locator(".question-bubble")).toHaveCount(12);
+  const history=page.locator(".chat-history");
+  await expect.poll(()=>history.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop)).toBeLessThan(4);
+  await history.evaluate(el=>{el.scrollTop=0;});
+  await expect.poll(()=>history.evaluate(el=>el.scrollTop)).toBeLessThan(4);
+  await expect(history.locator(".question-bubble").first()).toContainText("測試長對話 1");
+});

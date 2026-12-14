@@ -4,7 +4,7 @@
 .study-workspace-banner>div{gap:14px;letter-spacing:0;font-size:12px;font-weight:650;color:#4c7367}
 .study-workspace .chat-card{border-radius:20px;border-color:#d6e5df;box-shadow:0 12px 35px #153f3310}
 .study-workspace .chat-intro{background:linear-gradient(120deg,#e8f7f1,#f5faf7);padding:11px;border-radius:12px}
-.study-workspace .chat-history{gap:22px;max-height:65vh;scrollbar-width:thin;scrollbar-color:#c0d6cc transparent;padding:3px}
+.study-workspace .chat-history{gap:22px;max-height:65vh;overflow-anchor:none;scrollbar-width:thin;scrollbar-color:#c0d6cc transparent;padding:3px}
 .study-workspace .answer>p{line-height:1.85;overflow-wrap:anywhere}
 .study-workspace .question-bubble{background:#e4f1ea}
 .study-workspace .citation{align-items:flex-start;border-radius:12px;padding:9px;gap:10px;background:#f7fbf9;transition:background .2s,border-color .2s}

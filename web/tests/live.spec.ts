@@ -41,7 +41,7 @@ test("desktop student: actual media, transcript, model answer, citation, grading
     .poll(() => video.evaluate((v) => (v as HTMLVideoElement).currentTime))
     .toBeGreaterThan(0);
   await video.evaluate((v) => (v as HTMLVideoElement).pause());
-  await page.getByRole("button", { name: /00:02.*LEFT JOIN/ }).click();
+  await page.locator(".transcript").getByRole("button", { name: /00:02.*LEFT JOIN/ }).click();
   await expect
     .poll(() => video.evaluate((v) => (v as HTMLVideoElement).currentTime))
     .toBeGreaterThanOrEqual(2);

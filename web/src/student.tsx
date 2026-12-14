@@ -331,13 +331,16 @@ function ChatPanel({
     (signal) =>
       api.list<{ id: number }>(
         root + "/conversations",
-        undefined,
-        "after",
+        0,
+        "before",
         signal,
       ),
     [api, root],
   );
-  const [selected, setSelected] = useState<number>(),
+  const [olderConversations, setOlderConversations] = useState<number[]>([]);
+  const [olderCursor, setOlderCursor] = useState<number | string | null>();
+  const conversationCursor = olderCursor === undefined ? conversations.data?.next_cursor : olderCursor;
+  const [selected, setSelected] = useState<number | null>(),
     [question, setQuestion] = useState(""),
     [preview, setPreview] = useState("");
   const [submitted, setSubmitted] = useState(""),
@@ -353,31 +356,39 @@ function ChatPanel({
     conversation: number;
   } | null>(null);
   const action = useAction();
+  const conversationIds = Array.from(new Set([
+    ...(conversations.data?.items.map(c => c.id) ?? []),
+    ...olderConversations,
+    ...(selected != null ? [selected] : []),
+  ])).sort((a, b) => b - a);
   useEffect(() => {
-    if (selected === undefined && conversations.data?.items.length)
-      setSelected(conversations.data.items.at(-1)?.id);
+    if (selected === undefined && conversations.data)
+      setSelected(conversations.data.items[0]?.id ?? null);
   }, [selected, conversations.data]);
   useEffect(() => {
     setMessages([]);
     setMessageCursor(undefined);
     setHasOlder(false);
     setLoadError("");
-    if (!selected) return;
+    if (!selected) {
+      setLoadingHistory(false);
+      return;
+    }
     const controller = new AbortController();
     setLoadingHistory(true);
     api
       .list<Message>(
         root + "/conversations/" + selected + "/messages",
-        undefined,
-        "after",
+        0,
+        "before",
         controller.signal,
       )
       .then((page) => {
         if (!controller.signal.aborted) {
           setMessages((old) =>
             [
-              ...page.items,
-              ...old.filter((m) => !page.items.some((x) => x.id === m.id)),
+              ...old,
+              ...page.items.filter((m) => !old.some((x) => x.id === m.id)),
             ].sort((a, b) => a.id - b.id),
           );
           setMessageCursor(
@@ -396,17 +407,20 @@ function ChatPanel({
     return () => controller.abort();
   }, [api, root, selected]);
   useEffect(() => () => request.current?.abort(), []);
+  async function createConversation() {
+    const created = await api.json<{ id: number }>(root + "/conversations", "POST");
+    // Preserve loaded history while refreshing the newest page.
+    setOlderConversations(old => Array.from(new Set([...old, ...conversationIds])));
+    setSelected(created.id);
+    conversations.reload();
+    return created.id;
+  }
   const submit = () =>
     void action.run(async () => {
       const text = question.trim();
       if (!text) return;
       let id = selected;
-      if (!id) {
-        id = (await api.json<{ id: number }>(root + "/conversations", "POST"))
-          .id;
-        setSelected(id);
-        conversations.reload();
-      }
+      if (!id) id = await createConversation();
       const pending = retry.current;
       const requestId =
         pending?.question === text && pending.conversation === id
@@ -456,12 +470,12 @@ function ChatPanel({
           aria-label="課程對話"
           value={selected ?? ""}
           disabled={action.busy}
-          onChange={(e) => setSelected(Number(e.target.value) || undefined)}
+          onChange={(e) => setSelected(Number(e.target.value) || null)}
         >
           <option value="">新對話</option>
-          {conversations.data?.items.map((c) => (
-            <option key={c.id} value={c.id}>
-              對話 #{c.id}
+          {conversationIds.map((id) => (
+            <option key={id} value={id}>
+              對話 #{id}
             </option>
           ))}
         </select>
@@ -469,24 +483,31 @@ function ChatPanel({
           className="secondary"
           disabled={action.busy}
           onClick={() =>
-            void action.run(async () => {
-              setSelected(
-                (
-                  await api.json<{ id: number }>(
-                    root + "/conversations",
-                    "POST",
-                  )
-                ).id,
-              );
-              conversations.reload();
-            })
+            void action.run(async () => { await createConversation(); })
           }
         >
           新對話
         </button>
       </div>
+      {conversationCursor != null && (
+        <button
+          className="link"
+          disabled={action.busy}
+          onClick={() => void action.run(async () => {
+            const page = await api.list<{ id: number }>(
+              root + "/conversations", conversationCursor, "before",
+            );
+            setOlderConversations(old => Array.from(new Set([
+              ...old, ...conversationIds, ...page.items.map(c => c.id),
+            ])));
+            setOlderCursor(page.next_cursor ?? null);
+          })}
+        >
+          載入較早對話
+        </button>
+      )}
       <div className="chat-history">
-        {!messages.length && !submitted && (
+        {!messages.length && !submitted && !loadingHistory && (
           <Empty>試著問「LEFT JOIN 保留哪一張表？」</Empty>
         )}
         {messages.map((m) => (
@@ -504,7 +525,7 @@ function ChatPanel({
                 {m.error && " · " + m.error}
               </p>
               <Citations items={m.citations} choose={choose} />
-              {selected !== undefined && <StudyTools key={m.id+":"+m.attempt} api={api} root={root} conversation={selected} message={m} choose={choose}/>}
+              {selected != null && <StudyTools key={m.id+":"+m.attempt} api={api} root={root} conversation={selected} message={m} choose={choose}/>}
               {m.status === "failed" && m.attempt < 3 && (
                 <button
                   className="secondary"
@@ -555,6 +576,7 @@ function ChatPanel({
               const next = await api.list<Message>(
                 root + "/conversations/" + selected + "/messages",
                 messageCursor,
+                "before",
               );
               setMessages((old) =>
                 [

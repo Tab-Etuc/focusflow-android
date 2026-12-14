@@ -246,21 +246,47 @@ def new_conversation(course_id: int,request: Request,user=Depends(require_role("
     return {"id":create_conversation(request.app.state.db,user,course_id)}
 
 
+def history_window(after: int, before: int | None) -> tuple[str, tuple[int, ...]]:
+    # Keep the existing ascending API for older clients. before=0 starts at
+    # the newest record, and positive cursors page backwards by indexed IDs.
+    if before is None:
+        return "AND id > ? ORDER BY id", (after,)
+    if after:
+        raise HTTPException(422, {"code": "invalid_history_cursor"})
+    if before == 0:
+        return "ORDER BY id DESC", ()
+    return "AND id < ? ORDER BY id DESC", (before,)
+
+
 @router.get("/conversations")
-def list_conversations(course_id: int,request: Request,user=Depends(require_role("student")),after: int=Query(0,ge=0),limit: int=Query(30,ge=1,le=100)):
+def list_conversations(
+    course_id: int, request: Request, user=Depends(require_role("student")),
+    after: int=Query(0, ge=0), limit: int=Query(30, ge=1, le=100),
+    before: int | None=Query(None, ge=0),
+):
+    window, params = history_window(after, before)
     with request.app.state.db.connect() as conn:
-        require_course(conn,user,course_id)
-        rows=conn.execute("SELECT id,created_at FROM conversations WHERE course_id=? AND user_id=? AND id>? ORDER BY id LIMIT ?",
-                          (course_id,user["id"],after,limit+1)).fetchall()
+        require_course(conn, user, course_id)
+        rows = conn.execute(
+            f"SELECT id,created_at FROM conversations WHERE course_id=? AND user_id=? {window} LIMIT ?",
+            (course_id, user["id"], *params, limit + 1),
+        ).fetchall()
     return {"items":[dict(row) for row in rows[:limit]],"next_cursor":rows[limit-1]["id"] if len(rows)>limit else None}
 
 
 @router.get("/conversations/{conversation_id}/messages")
-def list_messages(course_id: int,conversation_id: int,request: Request,user=Depends(require_role("student")),after: int=Query(0,ge=0),limit: int=Query(30,ge=1,le=50)):
+def list_messages(
+    course_id: int, conversation_id: int, request: Request, user=Depends(require_role("student")),
+    after: int=Query(0, ge=0), limit: int=Query(30, ge=1, le=50),
+    before: int | None=Query(None, ge=0),
+):
+    window, params = history_window(after, before)
     with request.app.state.db.snapshot() as conn:
         course,_=conversation(conn,user,course_id,conversation_id)
-        rows=conn.execute("SELECT * FROM messages WHERE conversation_id=? AND id>? ORDER BY id LIMIT ?",
-                          (conversation_id,after,limit+1)).fetchall()
+        rows = conn.execute(
+            f"SELECT * FROM messages WHERE conversation_id=? {window} LIMIT ?",
+            (conversation_id, *params, limit + 1),
+        ).fetchall()
         identifiers=[identifier for row in rows[:limit] if row["revision"]==course["revision"] for identifier in json.loads(row["citation_ids"])]
         evidence=citation_map(conn,course_id,identifiers)
     return {"items":[_public(row,course["revision"],evidence) for row in rows[:limit]],"next_cursor":rows[limit-1]["id"] if len(rows)>limit else None}

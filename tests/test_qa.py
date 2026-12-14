@@ -145,3 +145,32 @@ def test_retry_refuses_parallel_message_in_same_conversation(client):
     _begin(state.db,state.settings,actor,course,conv,Question(question="另一題",request_id="parallel-question"))
     response=client.post(f"/courses/{course}/conversations/{conv}/messages/{failed['id']}/retry",headers=headers(student))
     assert response.status_code==409 and response.json()["detail"]["code"]=="conversation_busy"
+
+def test_history_newest_first_and_backward_keyset_pagination(client):
+    _, teacher, student, course = prepare(client)
+    auth = headers(student)
+    root = f"/courses/{course}/conversations"
+    ids = [conversation(client, student, course) for _ in range(4)]
+    latest = client.get(root, params={"before": 0, "limit": 2}, headers=auth).json()
+    assert [item["id"] for item in latest["items"]] == ids[2:][::-1]
+    assert latest["next_cursor"] == ids[2]
+    older = client.get(root, params={"before": latest["next_cursor"], "limit": 2}, headers=auth).json()
+    assert [item["id"] for item in older["items"]] == ids[:2][::-1]
+    assert older["next_cursor"] is None
+    legacy = client.get(root, params={"after": ids[1]}, headers=auth).json()
+    assert [item["id"] for item in legacy["items"]] == ids[2:]
+    assert client.get(root, params={"after": ids[0], "before": ids[3]}, headers=auth).status_code == 422
+
+    message_ids = [
+        ask(client, student, course, ids[-1], f"LEFT JOIN 問題 {index}", f"history-page-{index}").json()["id"]
+        for index in range(4)
+    ]
+    endpoint = f"{root}/{ids[-1]}/messages"
+    latest = client.get(endpoint, params={"before": 0, "limit": 2}, headers=auth).json()
+    assert [item["id"] for item in latest["items"]] == message_ids[2:][::-1]
+    assert all(item["citations"] for item in latest["items"])
+    older = client.get(endpoint, params={"before": latest["next_cursor"]}, headers=auth).json()
+    assert [item["id"] for item in older["items"]] == message_ids[:2][::-1]
+    assert older["next_cursor"] is None
+    _, outsider = account(client)
+    assert client.get(endpoint, params={"before": 0}, headers=headers(outsider)).status_code == 404

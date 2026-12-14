@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Api, errorText, isNative } from "./api";
+import { Api, ApiError, errorText, isNative } from "./api";
 import { enterPip } from "./device";
 import { Feedback } from "./ui";
 
@@ -26,6 +26,7 @@ export function Media({
     [src, setSrc] = useState(""),
     [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const pendingPosition = useRef<{ seconds: number; resume: boolean } | null>(null);
   const played = useRef<{ start: number; last: number; wall: number } | null>(
     null,
   );
@@ -34,34 +35,45 @@ export function Media({
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let currentUrl = "";
+    let retryCount = 0;
+    pendingPosition.current = null;
     const refresh = async () => {
       try {
         const grant = await api.media(path, controller.signal);
         if (controller.signal.aborted) return;
         const element = video.current;
-        const time = element?.currentTime || 0,
-          playing = element && !element.paused;
-        setSrc(grant.url);
+        if (grant.url !== currentUrl) {
+          // A renewed grant must resume the current position, not the last
+          // transcript/citation jump. Keep any newer seek requested during loading.
+          if (currentUrl && element && !pendingPosition.current) {
+            pendingPosition.current = {
+              seconds: element.currentTime,
+              resume: !element.paused,
+            };
+          }
+          currentUrl = grant.url;
+          setSrc(grant.url);
+        }
+        retryCount = 0;
         setLoading(false);
         setError("");
-        if (time > 0 && element) {
-          element.addEventListener(
-            "loadedmetadata",
-            () => {
-              element.currentTime = time;
-              if (playing) void element.play().catch(() => {});
-            },
-            { once: true },
-          );
-        }
         timer = setTimeout(
           refresh,
           Math.max(10000, grant.expires_at * 1000 - Date.now() - 60000),
         );
       } catch (err) {
         if (!controller.signal.aborted) {
-          setError(errorText(err));
-          setLoading(false);
+          const transient = !(err instanceof ApiError) || err.status === 408 || err.status === 429 || err.status >= 500;
+          // A temporary network/server failure must not permanently stop
+          // grant renewal. Authorization failures still require user action.
+          if (transient && retryCount < 5) {
+            const delay = 1000 * 2 ** retryCount++;
+            timer = setTimeout(refresh, delay);
+          } else {
+            setError(errorText(err));
+            setLoading(false);
+          }
         }
       }
     };
@@ -76,15 +88,23 @@ export function Media({
   useEffect(() => {
     const element = video.current;
     if (!element || !seek) return;
-    if (element.readyState) element.currentTime = seek.seconds;
-    else {
-      const apply = () => {
-        element.currentTime = seek.seconds;
+    if (element.readyState && !pendingPosition.current) {
+      element.currentTime = seek.seconds;
+    } else {
+      pendingPosition.current = {
+        seconds: seek.seconds,
+        resume: pendingPosition.current?.resume ?? !element.paused,
       };
-      element.addEventListener("loadedmetadata", apply, { once: true });
-      return () => element.removeEventListener("loadedmetadata", apply);
     }
-  }, [seek, src]);
+  }, [seek, path]);
+  function restorePosition() {
+    const element = video.current;
+    const pending = pendingPosition.current;
+    if (!element || !pending) return;
+    pendingPosition.current = null;
+    element.currentTime = Math.min(pending.seconds, element.duration || pending.seconds);
+    if (pending.resume) void element.play().catch(() => {});
+  }
   function flush() {
     const sample = played.current;
     played.current = null;
@@ -132,6 +152,7 @@ export function Media({
         controls
         playsInline
         preload="metadata"
+        onLoadedMetadata={restorePosition}
         onTimeUpdate={update}
         onPause={flush}
         onSeeking={flush}

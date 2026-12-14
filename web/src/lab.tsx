@@ -112,12 +112,26 @@ function sortFrames(input: number[]): SortFrame[] {
   }
   frames.push({values:[...arr],active:[],sorted:arr.length,text:"所有元素都已排序。"});return frames;
 }
+function shuffleValues(values: number[]): number[] {
+  const shuffled = [...values];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  // Ensure the button produces a different arrangement even if the shuffle
+  // returns the original permutation.
+  if (shuffled.every((value, i) => value === values[i])) {
+    [shuffled[0], shuffled[1]] = [shuffled[1], shuffled[0]];
+  }
+  return shuffled;
+}
+
 function Sorting() {
   const [values,setValues]=useState([64,22,85,38,51,14]);
   const frames=useMemo(()=>sortFrames(values),[values]);
   const playback=usePlayback(frames.length-1), frame=frames[playback.step];
   return <>
-    <div className="lab-board-head"><div><span className="lab-kicker">ALGORITHM SIMULATOR</span><h3>相鄰比較，逐輪交換</h3></div><button className="lab-light-button" onClick={()=>{playback.reset();setValues(v=>[...v.slice(1),v[0]].reverse());}}>重新排列</button></div>
+    <div className="lab-board-head"><div><span className="lab-kicker">ALGORITHM SIMULATOR</span><h3>相鄰比較，逐輪交換</h3></div><button className="lab-light-button" onClick={()=>{playback.reset();setValues(shuffleValues);}}>重新排列</button></div>
     <div className="lab-metrics"><span>元素 <b>{values.length}</b></span><span>已定位 <b>{frame.sorted}</b></span></div>
     <div className="lab-bars" role="img" aria-label="排序動畫">{frame.values.map((v,i)=><div className={"lab-bar"+(frame.active.includes(i)?" comparing":i>=frame.values.length-frame.sorted?" sorted":"")} key={v} style={{left:`${i*100/frame.values.length+2}%`,width:`${100/frame.values.length-4}%`,height:`${v}%`}}><b>{v}</b></div>)}</div>
     <div className="lab-explain" role="status">{frame.text}</div><Transport {...playback}/>

@@ -1,0 +1,34 @@
+name: Deploy FocusFlow to SkyLab
+on:
+  workflow_run:
+    workflows: [FocusFlow CI]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: focusflow-skylab-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: [skylab-focusflow]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Deploy the tested main revision
+        env:
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$TESTED_SHA" ]]; then
+            echo "A newer revision of main is awaiting CI."
+            exit 0
+          fi
+          release_version="1.$((1 + GITHUB_RUN_NUMBER / 1000)).$((GITHUB_RUN_NUMBER % 1000))"
+          bash scripts/deploy_skylab.sh "$release_version"

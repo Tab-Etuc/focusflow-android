@@ -18,16 +18,18 @@ def main():
     parser.add_argument("--public-url",required=True)
     parser.add_argument("--ai-config",required=True,type=Path)
     parser.add_argument("--port",type=int,default=8766)
+    parser.add_argument("--app-root",type=Path)
+    parser.add_argument("--data-dir",type=Path)
     args=parser.parse_args()
     url=urlsplit(args.public_url)
     if url.scheme!="https" or not url.hostname or url.path or url.query or url.fragment or url.username or url.password:
         raise SystemExit("Public URL must be a bare HTTPS origin")
-    root=Path(__file__).resolve().parents[1]
+    root=args.app_root.absolute() if args.app_root else Path(__file__).resolve().parents[1]
     config=args.ai_config.resolve(strict=True)
     if not config.is_file():
         raise SystemExit("AI config must be a regular file")
     local=Path.home()/".config/focusflow"
-    data=root/"data/production"
+    data=args.data_dir.absolute() if args.data_dir else root/"data/production"
     releases=root/"data/releases"
     for path in (local,data,releases):
         path.mkdir(parents=True,exist_ok=True,mode=0o700)

@@ -22,6 +22,10 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
       - name: Deploy the tested main revision
         env:
           TESTED_SHA: ${{ github.event.workflow_run.head_sha }}

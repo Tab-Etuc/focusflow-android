@@ -48,7 +48,7 @@ class RequestLimits:
         if method=="POST" and path in AUTH_PATHS and not self._allow((scope.get("client") or ("unknown",))[0]):
             return await JSONResponse({"detail":{"code":"authentication_rate_limited"}},429,headers={"Retry-After":"60"})(scope,receive,send)
         # Reports may contain three 10 MiB files. Limit unauthenticated JSON much more tightly.
-        limit=16*1024 if path in AUTH_PATHS or path in ("/classroom/generate", "/lab/generate") else 34*1024**2
+        limit=16*1024 if path in AUTH_PATHS or path in ("/classroom/generate", "/classroom/speech", "/lab/generate") or "/reverse-classroom" in path else 34*1024**2
         if path.endswith("/chunks"):
             limit=8*1024**2
         lengths=[v for k,v in scope["headers"] if k==b"content-length"]

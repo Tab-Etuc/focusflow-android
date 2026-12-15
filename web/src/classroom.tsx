@@ -15,7 +15,8 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { Api } from "./api";
+import { Api, Course } from "./api";
+import { useNeuralSpeech, type Speaker } from "./voice";
 import { Feedback, useAction } from "./ui";
 import "./classroom.css";
 
@@ -88,8 +89,6 @@ const sample: Lesson = {
     review_scene: 1,
   },
 };
-
-type Speaker = "teacher" | "student";
 
 const demoSteps: {
   duration: number;
@@ -247,28 +246,9 @@ function ConceptBoard({ scene }: { scene: Scene }) {
   );
 }
 
-function speak(lines: { text: string; speaker: Speaker }[]) {
-  if (!("speechSynthesis" in window)) return;
-  const synth = window.speechSynthesis;
-  synth.cancel();
-  const voices = synth.getVoices();
-  const chinese = voices.filter((v) => /^zh/i.test(v.lang));
-  const taiwan = chinese.filter((v) => /^zh[-_]TW$/i.test(v.lang));
-  const preferred = taiwan.length ? taiwan : chinese;
-  for (const line of lines) {
-    const utterance = new SpeechSynthesisUtterance(line.text);
-    utterance.lang = "zh-TW";
-    const voice = preferred[line.speaker === "student" && preferred.length > 1 ? 1 : 0];
-    if (voice) utterance.voice = voice;
-    utterance.rate = 1.12;
-    utterance.pitch = line.speaker === "student" ? 1.2 : 0.95;
-    synth.speak(utterance);
-  }
-}
-
-export function Classroom({ api }: { api: Api }) {
+export function Classroom({ api, course }: { api: Api; course?: Course }) {
   const [lesson, setLesson] = useState(sample);
-  const [topic, setTopic] = useState("");
+  const [topic, setTopic] = useState(course?.name.slice(0, 60) ?? "");
   const [index, setIndex] = useState(0);
   const [left, setLeft] = useState(false);
   const [choice, setChoice] = useState<number | null>(null);
@@ -279,25 +259,13 @@ export function Classroom({ api }: { api: Api }) {
   const scene = lesson.scenes[index];
   const isSample = lesson === sample;
   const correct = choice === lesson.quiz.correct_index;
-  const canSpeak = "speechSynthesis" in window;
+  const canSpeak = typeof Audio !== "undefined";
   const demo = demoStep !== null ? demoSteps[demoStep] : undefined;
   const demoDone = demoStep === demoSteps.length;
-
-  useEffect(() => {
-    if (!voice || !canSpeak || demoDone) return;
-    if (demo) speak([demo]);
-    else if (choice === null)
-      speak([
-        { text: scene.teacher, speaker: "teacher" },
-        { text: scene.student, speaker: "student" },
-      ]);
-    else
-      speak([{
-        text: correct ? lesson.quiz.explanation : lesson.quiz.remediation,
-        speaker: "teacher",
-      }]);
-    return () => window.speechSynthesis.cancel();
-  }, [scene, voice, choice, correct, lesson, demo, demoDone, canSpeak]);
+  const lines: { text: string; speaker: Speaker }[] = demo ? [{text: demo.text, speaker: demo.speaker}] :
+    choice === null ? [{text: scene.teacher, speaker: "teacher"}, {text: scene.student, speaker: "student"}] :
+    [{text: correct ? lesson.quiz.explanation : lesson.quiz.remediation, speaker: "teacher"}];
+  const speech = useNeuralSpeech(api, lines, voice && canSpeak && !demoDone);
 
   useEffect(() => {
     if (demoStep === null || !demo) return;
@@ -314,7 +282,7 @@ export function Classroom({ api }: { api: Api }) {
     return () => window.clearTimeout(timer);
   }, [demoStep, demo]);
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || (voice && ["loading", "playing", "blocked"].includes(speech.status))) return;
     const timer = window.setTimeout(() => {
       if (index < 2) {
         setIndex(index + 1);
@@ -322,9 +290,9 @@ export function Classroom({ api }: { api: Api }) {
       } else {
         setPlaying(false);
       }
-    }, 7000);
+    }, voice && speech.status === "complete" ? 1000 : 7000);
     return () => window.clearTimeout(timer);
-  }, [index, playing, isSample]);
+  }, [index, playing, isSample, voice, speech.status]);
 
   function startDemo() {
     reset(sample);
@@ -358,6 +326,7 @@ export function Classroom({ api }: { api: Api }) {
   async function generate() {
     const next = await api.json<Lesson>("/classroom/generate", "POST", {
       topic: topic.trim(),
+      ...(course ? { course_id: course.id } : {}),
     });
     reset(next);
   }
@@ -370,7 +339,7 @@ export function Classroom({ api }: { api: Api }) {
             <Sparkles size={15} /> FOCUSFLOW · INTERACTIVE CLASSROOM
           </p>
           <h1>AI 互動教室</h1>
-          <p>與 AI 老師、虛擬同學一起探索知識，動手理解每個概念。</p>
+          <p>{course ? course.name + " · " : ""}與 AI 老師、虛擬同學一起探索知識，動手理解每個概念。</p>
         </div>
         <span className="class-live">
           <span /> {isSample ? "即開即學 · 範例課程" : "AI 生成 · 互動課程"}
@@ -472,6 +441,7 @@ export function Classroom({ api }: { api: Api }) {
             </button>
           </div>
         </header>
+        {voice && (speech.status === "loading" || speech.error) && <div className="row wrap" role="status" style={{padding: "8px 16px"}}>{speech.error || "正在準備自然語音…"}{speech.error && <button className="link" onClick={speech.replay} type="button">重試／播放語音</button>}</div>}
         {demoStep !== null && (
           <div className="class-demo-status" role="status">
             <div>

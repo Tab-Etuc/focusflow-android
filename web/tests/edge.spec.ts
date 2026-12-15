@@ -43,7 +43,9 @@ test("new conversation selector stays empty, creates independent chat and restor
 
 test("sorting generates varied arrangements and always reaches sorted output", async ({page})=>{
   await login(page);
-  await page.locator("nav").getByRole("button",{name:/互動實驗室/}).click();
+  await page.locator("nav").getByRole("button",{name:"我的課程",exact:true}).click();
+  await page.getByRole("button",{name:/Synthetic SQL/}).click();
+  await page.locator(".course-learning-tabs").getByRole("button",{name:/互動實驗室/}).click();
   await page.locator(".lab-library").getByRole("button",{name:/氣泡排序/}).click();
   const canvas=page.locator(".lab-canvas");
   const read=()=>canvas.locator(".lab-bar").evaluateAll(bars=>bars.sort((a,b)=>parseFloat((a as HTMLElement).style.left)-parseFloat((b as HTMLElement).style.left)).map(b=>Number(b.textContent)));
@@ -61,7 +63,9 @@ test("sorting generates varied arrangements and always reaches sorted output", a
 
 test("320px phone: all playback controls remain inside the canvas", async ({page})=>{
   await login(page);
-  await page.locator("nav").getByRole("button",{name:/互動實驗室/}).click();
+  await page.locator("nav").getByRole("button",{name:"我的課程",exact:true}).click();
+  await page.getByRole("button",{name:/Synthetic SQL/}).click();
+  await page.locator(".course-learning-tabs").getByRole("button",{name:/互動實驗室/}).click();
   await page.setViewportSize({width:320,height:740});
   const canvas=page.locator(".lab-canvas");
   await canvas.getByRole("slider",{name:/圓盤數量/}).fill("7");

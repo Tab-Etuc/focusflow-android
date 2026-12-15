@@ -159,6 +159,12 @@ const errors: Record<string, string> = {
   provider_timeout: "AI 服務逾時",
   classroom_quota_exceeded: "今日互動課堂生成額度已用完",
   classroom_generation_failed: "課堂生成格式不完整，請重新嘗試",
+  reverse_generation_failed: "AI 追問或評量格式不完整，請重試",
+  reverse_session_changed: "教學進度已變更，請重新開始",
+  reverse_session_not_found: "教學紀錄不存在",
+  reverse_answer_required: "請先用自己的話回答學生",
+  voice_busy: "語音服務忙碌中，請重試",
+  voice_quota_exceeded: "語音服務使用量已達上限，請稍後重試",
   study_generation_failed: "教材生成或來源查核未通過，請重新嘗試",
   no_study_evidence: "目前沒有足夠的教材依據",
   lab_busy: "AI 教材設計室忙碌中，請稍後再試",
@@ -254,6 +260,11 @@ export class Api {
   ): Promise<T> {
     const response = await this.fetch(path, { method, body });
     return (response.status === 204 ? undefined : await response.json()) as T;
+  }
+  async speech(line: { text: string; speaker: "teacher" | "student" }, signal?: AbortSignal): Promise<Blob> {
+    return (await this.fetch("/classroom/speech", {
+      method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(line),
+    })).blob();
   }
   async blob(path: string, signal?: AbortSignal): Promise<Blob> {
     return (await this.fetch(path, { signal })).blob();

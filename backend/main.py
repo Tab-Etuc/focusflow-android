@@ -32,6 +32,8 @@ from backend.limits import RequestLimits
 from backend.classroom import router as classroom_router
 from backend.lab import router as lab_router
 from backend.study import router as study_router
+from backend.voice import router as voice_router
+from backend.reverse_classroom import router as reverse_router
 
 
 def create_app(settings: Settings | None = None):
@@ -75,6 +77,8 @@ def create_app(settings: Settings | None = None):
     app.include_router(classroom_router)
     app.include_router(lab_router)
     app.include_router(study_router)
+    app.include_router(voice_router)
+    app.include_router(reverse_router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, error):

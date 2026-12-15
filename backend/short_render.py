@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from backend.voice import VoiceError, synthesize_voice, voice_name
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -129,27 +131,16 @@ def ffmpeg(*args, timeout=90):
 
 
 async def synthesize(beats, folder):
-    import edge_tts
     gate = asyncio.Semaphore(3)
 
     async def one(index, beat):
         path = folder / f"voice-{index}.mp3"
         async with gate:
-            for attempt in range(2):
-                try:
-                    await asyncio.wait_for(
-                        edge_tts.Communicate(
-                            beat.narration,
-                            os.getenv("FOCUSFLOW_TTS_VOICE", "zh-TW-HsiaoChenNeural"),
-                            rate="+8%",
-                        ).save(str(path)), timeout=30,
-                    )
-                    if path.stat().st_size > 1000:
-                        return path
-                except Exception:
-                    if attempt == 1:
-                        break
-            raise RenderError("video_tts_failed")
+            try:
+                path.write_bytes(await synthesize_voice(beat.narration, voice_name("teacher"), timeout=30))
+            except VoiceError:
+                raise RenderError("video_tts_failed") from None
+            return path
 
     return await asyncio.gather(*(one(i, beat) for i, beat in enumerate(beats)))
 

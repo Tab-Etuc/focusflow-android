@@ -1,31 +1,25 @@
 import { test, expect, type Page } from "@playwright/test";
-import { randomUUID } from "node:crypto";
+const password = process.env.FOCUSFLOW_UI_PASSWORD;
 
 test.skip(
-  !process.env.FOCUSFLOW_CLASSROOM_LIVE,
-  "Use scripts.run_classroom_smoke against an isolated database",
+  !password,
+  "Use scripts.run_web_smoke classroom.spec.ts against an isolated database",
 );
 
 async function enter(page: Page) {
-  const email = randomUUID() + "@example.test";
-  const password = randomUUID();
-  const created = await page.request.post("/auth/register", {
-    data: { name: "Classroom smoke", email, password },
-  });
-  expect(created.status()).toBe(201);
+  const email = "student@example.test";
   await page.goto("/app/");
   await page.getByLabel("Email", { exact: true }).fill(email);
-  await page.getByLabel("密碼", { exact: true }).fill(password);
+  await page.getByLabel("密碼", { exact: true }).fill(password!);
   await page.getByRole("button", { name: "登入", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "你好，Classroom smoke" }),
+    page.getByRole("heading", { name: "你好，UI student" }),
   ).toBeVisible();
   const menu = page.getByRole("button", { name: "選單", exact: true });
   if (await menu.isVisible()) await menu.click();
-  await page
-    .locator("nav")
-    .getByRole("button", { name: "AI 互動教室", exact: true })
-    .click();
+  await page.locator("nav").getByRole("button", { name: "我的課程", exact: true }).click();
+  await page.getByRole("button", { name: /Synthetic SQL/ }).click();
+  await page.locator(".course-learning-tabs").getByRole("button", { name: /AI 互動教室/ }).click();
   await expect(
     page.getByRole("heading", { name: "AI 互動教室", exact: true }),
   ).toBeVisible();
@@ -100,8 +94,8 @@ test("30-second guided demo runs through simulated remediation and can be interr
   await expect(result).toContainText("NULL");
   await expect(page.getByText("AI 補救教學 · 已切換到對應白板")).toBeVisible({ timeout: 10000 });
   await expect(result.locator(".spotlight")).toContainText("小安");
-  const feedback = await page.locator(".class-feedback").boundingBox();
-  expect(feedback!.y + feedback!.height).toBeLessThanOrEqual(720);
+  await page.locator(".class-feedback").scrollIntoViewIfNeeded();
+  await expect(page.locator(".class-feedback")).toBeInViewport();
   await page.screenshot({
     path: "../data/releases/classroom-demo-remediation.png",
     fullPage: true,

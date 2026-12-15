@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { ArrowRight, ArrowUpRight, Box, CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, FlaskConical, Layers3, Loader2, Play, Pause, RotateCcw, Search, Sparkles, Workflow } from "lucide-react";
-import { Api, errorText } from "./api";
+import { Api, Course, errorText } from "./api";
 import { JoinBoard } from "./classroom";
 import "./lab.css";
 
@@ -190,13 +190,13 @@ export function ArtifactCanvas({ artifact }: { artifact: Artifact }) {
   return <Diagram frames={artifact.frames}/>;
 }
 
-export function InteractiveLab({api}:{api:Api}){
-  const [artifact,setArtifact]=useState<Artifact>(presets[0]),[topic,setTopic]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[choice,setChoice]=useState<number|null>(null),[revision,setRevision]=useState(0),[generated,setGenerated]=useState(false);
+export function InteractiveLab({api,course}:{api:Api;course?:Course}){
+  const [artifact,setArtifact]=useState<Artifact>(presets[0]),[topic,setTopic]=useState(course?.name.slice(0,300)??""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[choice,setChoice]=useState<number|null>(null),[revision,setRevision]=useState(0),[generated,setGenerated]=useState(false);
   function select(a:Artifact,fromModel=false){setArtifact(a);setChoice(null);setRevision(r=>r+1);setGenerated(fromModel);setError("");}
   async function generate(prompt:string){
     if(!prompt.trim()||busy)return;
     setBusy(true);setError("");
-    try{const result=await api.json<Artifact>("/lab/generate","POST",{topic:prompt.trim()});select(result,true);}
+    try{const result=await api.json<Artifact>("/lab/generate","POST",{topic:prompt.trim(),...(course?{course_id:course.id}:{})});select(result,true);}
     catch(e){setError(errorText(e));}finally{setBusy(false);}
   }
   const Icon=icons[artifact.kind];

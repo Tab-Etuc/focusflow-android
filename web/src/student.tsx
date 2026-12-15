@@ -9,6 +9,8 @@ import {
   Sparkles,
   Target,
   Clock3,
+  GraduationCap,
+  FlaskConical,
 } from "lucide-react";
 import {
   Api,
@@ -40,6 +42,10 @@ import { OfflineDownload } from "./offline";
 import { recognizeVoice, voiceAvailable } from "./device";
 import type { Session } from "./api";
 import { StudyTools, VideoStudy } from "./study";
+import { Classroom } from "./classroom";
+import { InteractiveLab } from "./lab";
+import { ReverseClassroom } from "./reverse-classroom";
+import "./course-learning.css";
 
 type Transcript = Pick<Citation, "id" | "start_ms" | "end_ms" | "text">;
 export function CourseGrid({
@@ -92,6 +98,13 @@ export function StudentCourse({
   back: () => void;
   open: (v: Video) => void;
 }) {
+  const [tab, setTab] = useState<"materials" | "classroom" | "lab" | "reverse">("materials");
+  const tabs = [
+    { id: "materials" as const, label: "課程教材", detail: "影片與學習進度", Icon: BookOpen },
+    { id: "classroom" as const, label: "AI 互動教室", detail: "AI 老師帶你學", Icon: Sparkles },
+    { id: "lab" as const, label: "AI 互動實驗室", detail: "動手探索知識", Icon: FlaskConical },
+    { id: "reverse" as const, label: "AI 反轉教室", detail: "今天換你當老師", Icon: GraduationCap },
+  ];
   const progress = useLoad(
     (signal) =>
       api.json<{
@@ -113,6 +126,20 @@ export function StudentCourse({
         subtitle={course.description || "依照自己的節奏學習"}
         back={back}
       />
+      <div className="course-learning-tabs" aria-label="課程學習方式">
+        {tabs.map(({id, label, detail, Icon}) => (
+          <button type="button" key={id} aria-pressed={tab === id}
+            className={"course-learning-tab" + (tab === id ? " active" : "")}
+            onClick={() => setTab(id)}>
+            <span className="course-learning-icon"><Icon size={23}/></span>
+            <span><strong>{label}</strong><small>{detail}</small></span>
+            <ChevronRight size={17} className="course-learning-chevron"/>
+          </button>
+        ))}
+      </div>
+      {tab === "classroom" ? <Classroom api={api} course={course}/> :
+        tab === "lab" ? <InteractiveLab api={api} course={course}/> :
+        tab === "reverse" ? <ReverseClassroom api={api} course={course}/> : <>
       <Card title="學習進度">
         <Feedback error={progress.error} />
         <div className="row spread">
@@ -158,6 +185,7 @@ export function StudentCourse({
           )}
         />
       </Card>
+      </>}
     </>
   );
 }

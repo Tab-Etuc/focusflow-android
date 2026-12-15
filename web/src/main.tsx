@@ -44,8 +44,6 @@ import {
   formAction,
 } from "./ui";
 import { CourseGrid, StudentCourse, Lesson, ShortsWall } from "./student";
-import { Classroom } from "./classroom";
-import { InteractiveLab } from "./lab";
 import { ManageCourses, ManageCourse } from "./teacher";
 import {
   ActivateAccount,
@@ -305,14 +303,8 @@ function Dashboard({
     user.role === "student"
       ? [
           {
-            title: "AI 互動教室",
-            description: "AI 老師、同學與互動實驗",
-            icon: Sparkles,
-            page: "classroom",
-          },
-          {
             title: "我的課程",
-            description: "從課程影片開始今天的學習",
+            description: "課程影片、AI 互動教室、實驗室與反轉教室",
             icon: BookOpen,
             page: "courses",
           },
@@ -653,8 +645,6 @@ function Workspace({
     },
     ...(user.role === "student"
       ? [
-          { page: "lab", title: "AI 互動實驗室", icon: Activity },
-          { page: "classroom", title: "AI 互動教室", icon: Sparkles },
           { page: "shorts", title: "短影音牆", icon: Clapperboard },
           { page: "offline", title: "離線教材", icon: BookOpen },
           { page: "notes", title: "離線筆記", icon: BookOpen },
@@ -797,10 +787,6 @@ function Workspace({
             ) : (
               <ManageCourses api={api} choose={choose} />
             )
-          ) : page === "lab" && user.role === "student" ? (
-            <InteractiveLab api={api} />
-          ) : page === "classroom" && user.role === "student" ? (
-            <Classroom api={api} />
           ) : page === "shorts" && user.role === "student" ? (
             <ShortsWall api={api} />
           ) : page === "users" && user.role === "admin" ? (

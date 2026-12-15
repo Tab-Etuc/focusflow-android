@@ -35,6 +35,12 @@ async function nav(page, name) {
   await page.locator("nav").getByRole("button",{name,exact:true}).click();
 }
 
+async function courseTool(page, name) {
+  await nav(page,"我的課程");
+  await page.getByRole("button",{name:courseName}).click();
+  await page.locator(".course-learning-tabs").getByRole("button",{name:new RegExp(name)}).click();
+}
+
 async function play(video) {
   await video.waitFor();
   await video.evaluate(async v=>{
@@ -106,7 +112,7 @@ try {
     await page.screenshot({path:resolve(out,"production-student-desktop.png"),animations:"disabled"});
     await nav(page,"短影音牆");
     await play(page.locator("video").first());
-    await nav(page,"AI 互動實驗室");
+    await courseTool(page,"AI 互動實驗室");
     const canvas=page.locator(".lab-canvas");
     await canvas.getByRole("button",{name:"下一步",exact:true}).click();
     assert.match(await canvas.locator(".lab-explain").innerText(),/第 1 步/);
@@ -115,13 +121,13 @@ try {
     await page.screenshot({path:resolve(out,"production-lab-desktop.png"),animations:"disabled"});
   });
   await checkPage("HTTPS student mobile navigation, SQL board and responsive layout","student",{width:393,height:852},async page=>{
-    await nav(page,"AI 互動教室");
+    await courseTool(page,"AI 互動教室");
     const result=page.locator('[aria-label="查詢結果"]');
     await page.getByRole("button",{name:"LEFT JOIN",exact:true}).click();
     assert.match(await result.innerText(),/NULL/);
     await checkViewport(page,393);
     await page.screenshot({path:resolve(out,"production-classroom-mobile.png"),animations:"disabled"});
-    await nav(page,"AI 互動實驗室");
+    await courseTool(page,"AI 互動實驗室");
     await page.locator(".lab-library").getByRole("button",{name:/河內塔/}).click();
     await page.locator(".lab-canvas").getByRole("button",{name:"挑戰",exact:true}).click();
     await checkViewport(page,393);

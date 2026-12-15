@@ -76,7 +76,9 @@ test("real interactive lab: Hanoi puzzle, sorting, binary search and an AI-gener
   await page.getByLabel("Email",{exact:true}).fill("student@example.test");
   await page.getByLabel("密碼",{exact:true}).fill(password!);
   await page.getByRole("button",{name:"登入",exact:true}).click();
-  await page.locator("nav").getByRole("button",{name:/互動實驗室/}).click();
+  await page.locator("nav").getByRole("button",{name:"我的課程",exact:true}).click();
+  await page.getByRole("button",{name:/Synthetic SQL/}).click();
+  await page.locator(".course-learning-tabs").getByRole("button",{name:/互動實驗室/}).click();
   await expect(page.getByRole("heading",{name:/讓知識動起來/})).toBeVisible();
   const canvas=page.locator(".lab-canvas");
   await canvas.getByRole("button",{name:"下一步",exact:true}).click();

@@ -17,7 +17,9 @@ async function lesson(page: Page) {
   await expect(page.getByRole("heading", { name: "JOIN lesson" })).toBeVisible();
 }
 async function classroom(page: Page) {
-  await navigate(page, "AI 互動教室");
+  await navigate(page, "我的課程");
+  await page.getByRole("button", { name: /Synthetic SQL/ }).click();
+  await page.locator(".course-learning-tabs").getByRole("button", { name: /AI 互動教室/ }).click();
   await expect(page.getByRole("heading", { name: "AI 互動教室", exact: true })).toBeVisible();
   await focusClassroom(page);
 }

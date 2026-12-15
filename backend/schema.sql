@@ -374,6 +374,17 @@ END;
 CREATE TRIGGER IF NOT EXISTS message_delete_study AFTER DELETE ON messages BEGIN
     DELETE FROM study_materials WHERE scope='message' AND scope_id=old.id;
 END;
+CREATE TABLE IF NOT EXISTS reverse_classroom_sessions (
+    id TEXT PRIMARY KEY,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    evidence_ids TEXT NOT NULL,
+    content TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reverse_classroom_expiry ON reverse_classroom_sessions(updated_at);
+
 CREATE TABLE IF NOT EXISTS quiz_attempts (
     id INTEGER PRIMARY KEY,
     quiz_id INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,

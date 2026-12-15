@@ -1,0 +1,71 @@
+/* A course-native learning studio, responsive across browser and Capacitor. */
+.reverse-classroom{display:grid;gap:20px;min-width:0}
+.reverse-hero{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:24px;padding:30px 36px;border-radius:24px;background:linear-gradient(125deg,#173c36,#246758 65%,#38917b);color:#fff}
+.reverse-hero h1{font-size:clamp(1.9rem,4vw,3.1rem);line-height:1.16;letter-spacing:-.045em;margin:12px 0}
+.reverse-hero p{color:#e3f4eb;margin:8px 0;line-height:1.7}
+.reverse-kicker{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:750;letter-spacing:.12em;color:inherit}
+.reverse-course{display:inline-flex;align-items:center;gap:7px;margin-top:10px;padding:7px 11px;border-radius:20px;background:#ffffff20;font-size:13px}
+.reverse-hero-art{width:155px;height:155px;position:relative;flex-shrink:0;display:grid;place-items:center}
+.reverse-orbit{position:absolute;width:148px;height:148px;border:1px solid #b6ffdb70;border-radius:50%;animation:reverse-pulse 3s ease-in-out infinite}
+.reverse-student-icon{display:grid;place-items:center;width:100px;height:100px;background:#d5f6e2;color:#22614e;border-radius:32px;transform:rotate(-8deg);box-shadow:0 10px 30px #082e3340}
+.reverse-hero-art>svg{position:absolute;right:0;top:0;color:#f4e6a3}
+.reverse-hero-art>span{position:absolute;right:0;bottom:8px;background:#fff;color:#236b56;font-weight:800;padding:5px 11px;border-radius:12px;transform:rotate(8deg)}
+@keyframes reverse-pulse{50%{transform:scale(1.09);opacity:.6}}
+.reverse-start{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px;align-items:start}
+.reverse-start-form{display:grid;gap:13px}
+.reverse-start-form p{line-height:1.65;margin:0}
+.reverse-start-button{width:100%;justify-content:center}
+.reverse-video-list{max-height:220px;overflow:auto}
+.reverse-selection{display:flex;align-items:center;gap:8px;padding:12px;background:#e6f7ef;color:#16624e;border-radius:12px}
+.reverse-steps{display:grid;gap:14px;padding:24px;background:#f2f6f3;border:1px solid #dce8e0;border-radius:20px}
+.reverse-steps>div{display:flex;gap:13px;align-items:flex-start}
+.reverse-steps>div>span{display:grid;place-items:center;flex-shrink:0;width:40px;height:40px;border-radius:14px;background:#dceee4;color:#25614e;font-weight:800}
+.reverse-steps p{margin:5px 0;color:#52675f;font-size:14px;line-height:1.65}
+.reverse-session-header{display:flex;align-items:center;justify-content:space-between;gap:15px}
+.reverse-session-header h2{margin:6px 0;font-size:1.55rem;overflow-wrap:anywhere}
+.reverse-session-header p{margin:0}
+.reverse-session-actions{display:flex;gap:8px;flex-wrap:wrap}
+.reverse-progress{display:flex;align-items:center;gap:6px}
+.reverse-progress>span{height:6px;border-radius:8px;flex:1;background:#dde5e0}
+.reverse-progress>span.done{background:#2e9675}
+.reverse-progress>span.active{background:#91c5b4;animation:reverse-pulse 2s ease-in-out infinite}
+.reverse-progress>small{color:#5a756b;margin-left:5px;white-space:nowrap}
+.reverse-dialogue{padding:20px;background:#fff;border:1px solid #e0e8e3;border-radius:20px;display:grid;gap:17px}
+.reverse-round{display:grid;gap:12px}
+.reverse-message{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.reverse-message>div:nth-child(2):not(.reverse-avatar),.reverse-message.teacher>div:first-child{max-width:min(85%,680px);padding:13px 16px;border-radius:16px;background:#f0f5f2;min-width:0;overflow-wrap:anywhere}
+.reverse-message.teacher{justify-content:flex-end}
+.reverse-message.teacher>div:first-child{background:#e0f3e8;color:#1a4638}
+.reverse-message.current>div:nth-child(2){border:1px solid #c1ddcf;background:#f4faf6}
+.reverse-avatar{width:42px;height:42px;flex-shrink:0;border-radius:15px;display:grid;place-items:center;color:#fff;background:#3c806d}
+.reverse-message.teacher .reverse-avatar{background:#203e35}
+.reverse-message small{color:#527267;font-weight:750}
+.reverse-message p{margin:7px 0 0;white-space:pre-wrap;line-height:1.65}
+.reverse-message .reverse-feedback{font-size:.87rem;color:#527267}
+.reverse-voice-status{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:#577469}
+.reverse-final-feedback{padding:10px 15px;background:#e8f6ec;color:#285d49;border-radius:12px}
+.reverse-answer{display:grid;gap:12px;background:white;padding:20px;border:1px solid #dce8e0;border-radius:20px}
+.reverse-answer label{display:flex;gap:8px;align-items:center;font-weight:750}
+.reverse-answer textarea{width:100%;resize:vertical;line-height:1.65;min-height:110px}
+.reverse-board{padding:20px;background:#f5f9f6;border:1px solid #dbeae2;border-radius:18px;overflow:hidden}
+.reverse-board h3{margin:8px 0 15px}
+.reverse-board-label{color:#397660;display:flex;gap:7px;align-items:center;font-size:13px;font-weight:700}
+.reverse-board .muted{margin-top:12px}
+.reverse-nodes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:10px}
+.reverse-node{display:flex;align-items:flex-start;gap:8px;padding:14px;border-radius:12px;background:#fff;border:1px solid #d9e6de;line-height:1.5;overflow-wrap:anywhere;min-width:0}
+.reverse-node span{font-size:11px;color:#449074;font-weight:800}
+.reverse-report{display:grid;gap:15px}
+.reverse-report-hero{display:flex;align-items:center;justify-content:space-between;gap:18px;background:#e3f5e8;color:#204f3d;padding:24px;border-radius:20px}
+.reverse-report-hero h2{margin:8px 0}.reverse-report-hero p{margin:6px 0}
+.reverse-score{flex-shrink:0;display:flex;flex-direction:column;align-items:center;justify-content:center;width:112px;height:112px;background:#fff;border:4px solid #a2d8b7;border-radius:50%}
+.reverse-score strong{font-size:2.4rem;line-height:1;font-weight:800}
+.reverse-score span{font-size:.82rem}
+.reverse-metrics{background:white;border:1px solid #dce8e0;border-radius:18px;padding:20px;display:grid;gap:15px}
+.reverse-metrics progress{margin-top:7px;width:100%;accent-color:#3e9c75}
+.reverse-report-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.reverse-report-grid .card p{font-size:.92rem;line-height:1.65;overflow-wrap:anywhere}
+.reverse-report-grid svg{vertical-align:middle;color:#30836a}
+.reverse-next{display:flex;gap:10px;background:#f3f7ea;color:#3d5f3b;border-radius:15px;padding:16px}
+.reverse-next svg{flex-shrink:0}.reverse-next p{margin:7px 0 0;line-height:1.65}.reverse-disclaimer{font-size:.83rem;margin:0}
+@media(max-width:650px){.reverse-hero{padding:24px;gap:12px}.reverse-hero-art{display:none}.reverse-start,.reverse-report-grid{grid-template-columns:1fr}.reverse-dialogue,.reverse-answer,.reverse-board{padding:12px}.reverse-session-header{align-items:flex-start;flex-direction:column}.reverse-progress>small{font-size:11px}.reverse-message .reverse-avatar{width:35px;height:35px}.reverse-report-hero{padding:16px}.reverse-score{width:85px;height:85px}.reverse-score strong{font-size:2rem}.reverse-answer .row{gap:8px}}
+@media(prefers-reduced-motion:reduce){.reverse-orbit,.reverse-progress>span.active{animation:none}}

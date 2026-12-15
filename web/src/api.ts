@@ -140,6 +140,8 @@ export function validateBase(value: string): string {
 }
 const errors: Record<string, string> = {
   invalid_credentials: "帳號、密碼或角色有誤",
+  demo_unavailable: "這個伺服器尚未開放 Demo 試用",
+  demo_read_only: "Demo 可試看示範教材。請登入自己的帳號以使用個人學習功能",
   login_locked: "登入失敗次數過多，請稍後重試",
   authentication_required: "請重新登入",
   session_invalid: "登入已過期",

@@ -87,20 +87,19 @@ function Login({
     [register, setRegister] = useState(false);
   const [activate, setActivate] = useState(false);
   const action = useAction();
-  async function submit() {
+  async function signIn(path: string, body?: object) {
     const endpoint = isNative ? validateBase(base) : "";
-    const api = new Api(endpoint);
-    const session = await api.json<Session>(
-      register
-        ? "/auth/register"
-        : role === "admin"
-          ? "/auth/admin/login"
-          : "/auth/login",
-      "POST",
-      register ? { name, email, password } : { role, email, password },
-    );
+    const session = await new Api(endpoint).json<Session>(path, "POST", body);
     if (isNative) localStorage.setItem("focusflow-api", endpoint);
     onLogin(endpoint, session);
+  }
+  function submit() {
+    const path = register
+      ? "/auth/register"
+      : role === "admin"
+        ? "/auth/admin/login"
+        : "/auth/login";
+    return signIn(path, register ? { name, email, password } : { role, email, password });
   }
   return (
     <div className="login-layout">
@@ -197,6 +196,16 @@ function Login({
                 <Submit busy={action.busy}>
                   {register ? "註冊並登入" : "登入"} <ArrowRight size={18} />
                 </Submit>
+                {!register && (
+                  <button
+                    className="secondary"
+                    type="button"
+                    disabled={action.busy}
+                    onClick={() => void action.run(() => signIn("/auth/demo-login"))}
+                  >
+                    Demo 試用
+                  </button>
+                )}
               </form>
               <button
                 className="link"

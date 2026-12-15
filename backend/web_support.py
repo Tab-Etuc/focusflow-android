@@ -65,7 +65,9 @@ def get_media_user(request: Request, auth: HTTPAuthorizationCredentials | None =
         row = conn.execute(
             """SELECT u.id,u.name,u.email,u.role FROM web_media_grants g
                JOIN sessions s ON s.token_hash=g.session_hash JOIN users u ON u.id=s.user_id
-               WHERE g.token_hash=? AND g.path=? AND g.expires>? AND s.expires>? AND u.active=1""",
+               LEFT JOIN demo_student d ON d.user_id=u.id
+               WHERE g.token_hash=? AND g.path=? AND g.expires>? AND s.expires>? AND u.active=1
+               AND (d.user_id IS NULL OR u.role='student')""",
             (_digest(grant), request.url.path, now, now),
         ).fetchone()
     if not row:

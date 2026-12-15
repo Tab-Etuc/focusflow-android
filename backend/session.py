@@ -71,7 +71,8 @@ def _login(body, request):
             error = HTTPException(429 if until else 401, {"code": "login_locked" if until else "invalid_credentials", "remaining": max(0, 5-count)})
         else:
             conn.execute("DELETE FROM login_failures WHERE email=?", (email,))
-            if not current["active"] or current["role"] != body.role:
+            if (not current["active"] or current["role"] != body.role
+                    or conn.execute("SELECT 1 FROM demo_student WHERE user_id=?", (current["id"],)).fetchone()):
                 error = HTTPException(403, {"code": "account_disabled_or_role_mismatch"})
             else:
                 credential, expires = _session(conn, current["id"], request.app.state.settings.session_hours)
@@ -96,17 +97,38 @@ def admin_login(body: Login, request: Request):
     return _login(body, request)
 
 
+@router.post("/demo-login")
+def demo_login(request: Request):
+    now = int(time.time())
+    with request.app.state.db.transaction() as conn:
+        student = conn.execute(
+            """SELECT u.id,u.name,u.email,u.role FROM demo_student d
+               JOIN users u ON u.id=d.user_id WHERE u.active=1 AND u.role='student'"""
+        ).fetchone()
+        if not student:
+            raise HTTPException(404, {"code": "demo_unavailable"})
+        conn.execute("DELETE FROM sessions WHERE user_id=? AND expires<=?", (student["id"], now))
+        token, expires = _session(conn, student["id"], min(2, request.app.state.settings.session_hours))
+    return {"access_token": token, "token_type": "bearer", "expires_at": expires, "user": public_user(student)}
+
+
 def get_user(request: Request, authorization: HTTPAuthorizationCredentials | None = Depends(bearer)):
     if not authorization or len(authorization.credentials) > 256:
         raise HTTPException(401, {"code": "authentication_required"})
     with request.app.state.db.connect() as conn:
         row = conn.execute(
-            "SELECT u.id,u.name,u.email,u.role FROM users u JOIN sessions s ON s.user_id=u.id "
-            "WHERE s.token_hash=? AND s.expires>? AND u.active=1",
+            """SELECT u.id,u.name,u.email,u.role,d.user_id AS demo_user_id
+               FROM users u JOIN sessions s ON s.user_id=u.id
+               LEFT JOIN demo_student d ON d.user_id=u.id
+               WHERE s.token_hash=? AND s.expires>? AND u.active=1
+               AND (d.user_id IS NULL OR u.role='student')""",
             (_digest(authorization.credentials), int(time.time())),
         ).fetchone()
     if not row:
         raise HTTPException(401, {"code": "session_invalid"})
+    if (row["demo_user_id"] and request.method not in {"GET", "HEAD"}
+            and request.url.path.rstrip("/") not in {"/auth/logout", "/web-media"}):
+        raise HTTPException(403, {"code": "demo_read_only"})
     return public_user(row)
 
 

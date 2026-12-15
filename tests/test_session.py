@@ -70,3 +70,45 @@ def test_invalid_expired_session(client):
     with client.app.state.db.transaction() as conn:
         conn.execute("UPDATE sessions SET expires=0")
     assert client.get("/auth/me", headers=headers(initial)).status_code == 401
+
+
+def test_public_demo_is_an_isolated_read_only_student(client, database):
+    from backend.manage import create_demo_student
+
+    _, teacher_token = account(client, "teacher")
+    teacher = headers(teacher_token)
+    published = client.post("/courses", headers=teacher, json={"name": "Demo", "status": "published"})
+    private = client.post("/courses", headers=teacher, json={"name": "Private", "status": "published"})
+    assert published.status_code == private.status_code == 201
+    demo_course, other_course = published.json()["id"], private.json()["id"]
+
+    assert client.post("/auth/demo-login").status_code == 404
+    demo_id = create_demo_student(database, demo_course)
+    assert create_demo_student(database, demo_course) == demo_id
+
+    first = client.post("/auth/demo-login")
+    second = client.post("/auth/demo-login")
+    assert first.status_code == second.status_code == 200
+    assert first.json()["user"] == second.json()["user"]
+    assert first.json()["user"]["id"] == demo_id
+    assert first.json()["user"]["role"] == "student"
+    assert first.json()["access_token"] != second.json()["access_token"]
+    assert first.json()["expires_at"] <= int(time.time()) + 7200
+
+    demo = headers(first.json()["access_token"])
+    courses = client.get("/courses", headers=demo)
+    assert [item["id"] for item in courses.json()["items"]] == [demo_course]
+    assert client.get(f"/courses/{other_course}", headers=demo).status_code in (403, 404)
+    assert client.patch("/me/profile", headers=demo, json={}).json()["detail"]["code"] == "demo_read_only"
+    assert client.post(f"/courses/{demo_course}/conversations", headers=demo).status_code == 403
+
+    grant = client.post("/web-media", headers=demo, json={"path": f"/courses/{demo_course}/videos/1/media"})
+    assert grant.status_code == 200
+    assert client.post("/auth/logout", headers=demo).status_code == 204
+    assert client.get("/auth/me", headers=demo).status_code == 401
+    assert client.get("/auth/me", headers=headers(second.json()["access_token"])).status_code == 200
+
+    with database.transaction() as conn:
+        conn.execute("UPDATE users SET role='teacher' WHERE id=?", (demo_id,))
+    assert client.post("/auth/demo-login").status_code == 404
+    assert client.get("/auth/me", headers=headers(second.json()["access_token"])).status_code == 401

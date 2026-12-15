@@ -43,3 +43,5 @@ SkyLab VM107 以專用的 `focusflow` 帳號執行 API、Worker 和 repository �
 - 模型設定於 `~/.config/focusflow/model.env`，Android 簽章位於 `~/.config/focusflow-shared-signing/`。備份包含資料目錄和這兩份私人設定。
 - `main` 的 CI 通過後，部署工作在標籤為 `skylab-focusflow` 的 runner 上建置、簽署並切換版本。切換後檢查 API、網頁、APK Range 和 Worker 狀態。若檢查失敗，服務回到前一版程式並沿用既有資料目錄。
 - 完成公開入口切換後，使用正式網址驗證網頁、APK 下載和 Android 登入。舊環境上的資料寫入須於最終切換時停止，以免兩份 SQLite 資料各自更新。
+
+- 登入頁的「Demo 試用」使用獨立的唯讀學生帳號。以正式服務帳號和資料目錄執行 `python -m backend.manage create-demo-student --course-id <已發布的示範課程 ID>` 建立帳號並加入指定課程。

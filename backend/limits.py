@@ -6,7 +6,7 @@ from threading import Lock
 from fastapi import HTTPException
 from starlette.responses import JSONResponse
 
-AUTH_PATHS={"/auth/register","/auth/login","/auth/admin/login","/auth/activate"}
+AUTH_PATHS={"/auth/register","/auth/login","/auth/demo-login","/auth/admin/login","/auth/activate"}
 
 
 class RequestLimits:

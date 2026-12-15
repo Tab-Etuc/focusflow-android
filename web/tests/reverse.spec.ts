@@ -27,7 +27,7 @@ test("real AI student follows the teacher's explanation and generates feedback",
   await expect(page.locator("nav").getByRole("button",{name:/互動教室|互動實驗室|反轉教室/})).toHaveCount(0);
   const tabs = page.locator(".course-learning-tabs");
   await tabs.getByRole("button",{name:/AI 互動實驗室/}).click();
-  await expect(page.locator(".lab-canvas")).toBeVisible();
+  await expect(page.locator(".sql-studio")).toBeVisible();
   await tabs.getByRole("button",{name:/AI 互動教室/}).click();
   await expect(page.getByRole("heading",{name:"AI 互動教室",exact:true})).toBeVisible();
   await page.getByRole("button",{name:"LEFT JOIN",exact:true}).click();

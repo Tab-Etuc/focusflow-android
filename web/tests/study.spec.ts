@@ -77,7 +77,7 @@ test("real interactive lab: Hanoi puzzle, sorting, binary search and an AI-gener
   await page.getByLabel("密碼",{exact:true}).fill(password!);
   await page.getByRole("button",{name:"登入",exact:true}).click();
   await page.locator("nav").getByRole("button",{name:"我的課程",exact:true}).click();
-  await page.getByRole("button",{name:/Synthetic SQL/}).click();
+  await page.getByRole("button",{name:/演算法實驗/}).click();
   await page.locator(".course-learning-tabs").getByRole("button",{name:/互動實驗室/}).click();
   await expect(page.getByRole("heading",{name:/讓知識動起來/})).toBeVisible();
   const canvas=page.locator(".lab-canvas");
@@ -102,12 +102,11 @@ test("real interactive lab: Hanoi puzzle, sorting, binary search and an AI-gener
   const searchSlider=canvas.getByRole("slider",{name:"動畫進度"});
   await searchSlider.fill((await searchSlider.getAttribute("max"))!);
   await expect(canvas.locator(".lab-explain")).toContainText("沒有目標");
-  await page.locator(".lab-library").getByRole("button",{name:/SQL JOIN/}).click();
-  await canvas.getByRole("button",{name:"LEFT JOIN",exact:true}).click();
-  await expect(canvas.locator('[aria-label="查詢結果"]')).toContainText("NULL");
-  await canvas.getByRole("button",{name:"INNER JOIN",exact:true}).click();
-  await expect(canvas.locator('[aria-label="查詢結果"]')).not.toContainText("NULL");
-  await page.getByLabel("想探索什麼？").fill("光合作用");
+  await page.locator("nav").getByRole("button",{name:"我的課程",exact:true}).click();
+  await page.getByRole("button",{name:/光合作用/}).click();
+  await page.locator(".course-learning-tabs").getByRole("button",{name:/互動實驗室/}).click();
+  await expect(page.locator(".lab-library")).toHaveCount(0);
+  await page.getByLabel("選擇課程主題").selectOption("光合作用");
   await page.getByRole("button",{name:"生成互動教材"}).click();
   await expect(canvas.locator(".lab-diagram")).toBeVisible({timeout:120000});
   await canvas.locator(".lab-node").first().click();

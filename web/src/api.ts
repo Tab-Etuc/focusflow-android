@@ -168,6 +168,8 @@ const errors: Record<string, string> = {
   study_generation_failed: "教材生成或來源查核未通過，請重新嘗試",
   no_study_evidence: "目前沒有足夠的教材依據",
   lab_busy: "AI 教材設計室忙碌中，請稍後再試",
+  sql_lab_fixed_topics: "請使用課程內的 SQL 專用實驗",
+  lab_topic_outside_course: "請選擇本課程的教材主題",
   lab_quota_exceeded: "今日互動教材生成額度已用完",
   lab_generation_failed: "互動教材生成失敗，請重新嘗試",
   llm_not_configured: "尚未設定 AI 模型",

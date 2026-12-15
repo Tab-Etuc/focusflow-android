@@ -15,7 +15,7 @@
 .lab-composer>svg{color:#0d8977;flex-shrink:0;margin-left:5px}
 .lab-composer>div{flex:1;min-width:0}
 .lab-composer label{display:block;font-size:12px;font-weight:800;color:#364a51;margin-bottom:5px}
-.lab-composer input{width:100%;border:0;background:transparent;outline:none;color:#182c36;font-size:15px;min-width:0;padding:2px 0}
+.lab-composer input,.lab-composer select{width:100%;border:0;background:transparent;outline:none;color:#182c36;font-size:15px;min-width:0;padding:2px 0}
 .lab-composer input:focus-visible{outline:0}
 .lab-composer:focus-within{border-color:#43a995;box-shadow:0 0 0 3px #43a99517}
 .lab-composer button{display:flex;align-items:center;gap:7px;border:0;background:#137d6e;color:#fff;padding:13px 16px;border-radius:12px;font-weight:750;white-space:nowrap;transition:background .2s}

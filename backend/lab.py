@@ -1,4 +1,6 @@
 """Safe, declarative visual lessons rendered by the shared web/Android client."""
+import re
+import unicodedata
 from datetime import datetime
 from threading import BoundedSemaphore
 from typing import Annotated, Literal
@@ -124,18 +126,54 @@ def generate_artifact(ai, topic, context=None):
             raise HTTPException(503, {"code": error.code}) from None
     raise HTTPException(503, {"code": "lab_generation_failed"})
 
+def course_lab_profile(conn, user, course_id):
+    course = require_course(conn, user, course_id)
+    name = unicodedata.normalize("NFKC", course["name"]).casefold()
+    if re.search(r"(?<![a-z0-9])sql(?![a-z0-9])|資料庫|database", name) and "nosql" not in name:
+        return {"scope": "sql", "presets": [], "topics": []}
+    titles = conn.execute(
+        "SELECT v.title FROM course_videos cv JOIN videos v ON v.id=cv.video_id "
+        "WHERE cv.course_id=? AND v.status='completed' ORDER BY v.id LIMIT 30",
+        (course_id,),
+    )
+    topics = list(dict.fromkeys([course["name"], *(row["title"] for row in titles)]))
+    # Show built-in experiments only when the course actually names their subject.
+    corpus = " ".join(unicodedata.normalize("NFKC", topic).casefold() for topic in topics)
+    presets = []
+    if re.search(r"河內塔|hanoi|遞迴|recursion", corpus):
+        presets.append("hanoi")
+    if re.search(r"排序|sorting", corpus):
+        presets.append("sorting")
+    if re.search(r"二分搜尋|binary search", corpus):
+        presets.append("binary_search")
+    if re.fullmatch(r"(?:基礎|進階)?演算法(?:實驗|設計|概論)?|algorithms?", name):
+        presets = ["hanoi", "sorting", "binary_search"]
+    return {"scope": "course", "presets": presets, "topics": topics}
+
+
+@router.get("/courses/{course_id}")
+def profile(course_id: int, request: Request, user=Depends(require_role("student"))):
+    with request.app.state.db.snapshot() as conn:
+        return course_lab_profile(conn, student_actor(conn, user["id"]), course_id)
+
 
 @router.post("/generate", response_model=Artifact)
 def generate(body: Topic, request: Request, user=Depends(require_role("student"))):
     state = request.app.state
-    if not state.ai.configured["llm"]:
-        raise HTTPException(503, {"code": "llm_not_configured"})
     if not _slots.acquire(blocking=False):
         raise HTTPException(429, {"code": "lab_busy"})
     try:
         day = datetime.now(ZoneInfo("Asia/Taipei")).date().isoformat()
         with state.db.transaction() as conn:
             actor = student_actor(conn, user["id"])
+            if body.course_id is not None:
+                profile = course_lab_profile(conn, actor, body.course_id)
+                if profile["scope"] == "sql":
+                    raise HTTPException(422, {"code": "sql_lab_fixed_topics"})
+                if body.topic not in profile["topics"]:
+                    raise HTTPException(422, {"code": "lab_topic_outside_course"})
+            if not state.ai.configured["llm"]:
+                raise HTTPException(503, {"code": "llm_not_configured"})
             context = generation_context(conn, actor, body.course_id, body.topic)
             count, total = conn.execute(
                 "SELECT coalesce(sum(user_id=?),0),count(*) FROM lab_usage WHERE day=?",

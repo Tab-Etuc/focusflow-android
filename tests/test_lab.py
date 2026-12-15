@@ -58,3 +58,46 @@ def test_lab_rejects_generated_code(client):
     response = client.post("/lab/generate", json={"topic": "水循環"}, headers=headers(student))
     assert response.status_code == 503
     assert response.json()["detail"]["code"] == "lab_generation_failed"
+
+def test_course_lab_scope_is_strict(client):
+    from test_courses import create
+
+    _, teacher = account(client, "teacher")
+    body, student = account(client)
+    _, other = account(client)
+    sql = create(client, teacher, "資料庫系統｜SQL JOIN 實作", "published")
+    algorithms = create(client, teacher, "演算法實驗", "published")
+    biology = create(client, teacher, "光合作用", "published")
+    for course in (sql, algorithms, biology):
+        assert client.post(f"/courses/{course}/enrollments", headers=headers(teacher),
+                           json={"email": body["email"]}).status_code == 200
+    auth = headers(student)
+    assert client.get(f"/lab/courses/{sql}").status_code == 401
+    assert client.get(f"/lab/courses/{sql}", headers=headers(other)).status_code == 404
+    assert client.get(f"/lab/courses/{sql}", headers=auth).json() == {
+        "scope": "sql", "presets": [], "topics": []
+    }
+    assert client.get(f"/lab/courses/{algorithms}", headers=auth).json()["presets"] == [
+        "hanoi", "sorting", "binary_search"
+    ]
+    assert client.get(f"/lab/courses/{biology}", headers=auth).json() == {
+        "scope": "course", "presets": [], "topics": ["光合作用"]
+    }
+    ai = client.app.state.ai
+    ai.settings = replace(ai.settings, llm_url="http://example.test", llm_model="test")
+    calls = []
+    def model(*args, **kwargs):
+        calls.append(args)
+        return diagram()
+    ai.structured = model
+    for topic in ("河內塔", "光合作用", "LEFT JOIN"):
+        response = client.post("/lab/generate", headers=auth, json={"course_id": sql, "topic": topic})
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == "sql_lab_fixed_topics"
+    response = client.post("/lab/generate", headers=auth, json={"course_id": biology, "topic": "河內塔"})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "lab_topic_outside_course"
+    assert not calls
+    response = client.post("/lab/generate", headers=auth, json={"course_id": biology, "topic": "光合作用"})
+    assert response.status_code == 200
+    assert len(calls) == 1

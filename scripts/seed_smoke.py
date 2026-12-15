@@ -42,6 +42,12 @@ def main():
         root=f"/courses/{response.json()['id']}"
         client.post(root+"/enrollments",headers=teacher,json={"email":"student@example.test"}).raise_for_status()
         client.put(root+"/offline-policy",headers=teacher,json={"enabled":True}).raise_for_status()
+        # Keep unrelated interactive material in independent courses.
+        for name in ("演算法實驗", "光合作用"):
+            extra = client.post("/courses", headers=teacher, json={"name": name, "status": "published"})
+            extra.raise_for_status()
+            client.post(f"/courses/{extra.json()['id']}/enrollments", headers=teacher,
+                        json={"email": "student@example.test"}).raise_for_status()
         data=path.read_bytes()
         assert 0 < len(data) < 8*1024*1024
         if not demo_media:

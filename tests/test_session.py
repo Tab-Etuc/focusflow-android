@@ -72,7 +72,7 @@ def test_invalid_expired_session(client):
     assert client.get("/auth/me", headers=headers(initial)).status_code == 401
 
 
-def test_public_demo_is_an_isolated_read_only_student(client, database):
+def test_public_demo_has_normal_student_permissions(client, database):
     from backend.manage import create_demo_student
 
     _, teacher_token = account(client, "teacher")
@@ -93,14 +93,18 @@ def test_public_demo_is_an_isolated_read_only_student(client, database):
     assert first.json()["user"]["id"] == demo_id
     assert first.json()["user"]["role"] == "student"
     assert first.json()["access_token"] != second.json()["access_token"]
-    assert first.json()["expires_at"] <= int(time.time()) + 7200
+    assert first.json()["expires_at"] > int(time.time()) + 7200
 
     demo = headers(first.json()["access_token"])
     courses = client.get("/courses", headers=demo)
     assert [item["id"] for item in courses.json()["items"]] == [demo_course]
     assert client.get(f"/courses/{other_course}", headers=demo).status_code in (403, 404)
-    assert client.patch("/me/profile", headers=demo, json={}).json()["detail"]["code"] == "demo_read_only"
-    assert client.post(f"/courses/{demo_course}/conversations", headers=demo).status_code == 403
+    edited = client.patch("/me/profile", headers=demo, json={"name": "Updated demo student"})
+    assert edited.status_code == 200
+    assert edited.json()["user"]["name"] == "Updated demo student"
+    assert client.post(f"/courses/{demo_course}/conversations", headers=demo).status_code == 201
+    assert client.post(f"/courses/{other_course}/conversations", headers=demo).status_code in (403, 404)
+    assert client.get("/admin/users", headers=demo).status_code == 403
 
     grant = client.post("/web-media", headers=demo, json={"path": f"/courses/{demo_course}/videos/1/media"})
     assert grant.status_code == 200

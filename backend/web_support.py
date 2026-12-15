@@ -80,6 +80,11 @@ def app_redirect():
     return RedirectResponse("/app/")
 
 
+@router.get("/admin", include_in_schema=False)
+def admin_entry():
+    return RedirectResponse("/app/?role=admin")
+
+
 @router.get("/app/{asset:path}", include_in_schema=False)
 def web_app(asset: str):
     target = (DIST / (asset or "index.html")).resolve()

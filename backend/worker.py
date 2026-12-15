@@ -35,9 +35,10 @@ class Transcriber:
         except (OSError, ValueError, av.FFmpegError):
             raise ProcessingError("invalid_media") from None
 
-    def __call__(self,path,workdir):
+    def __call__(self,path,workdir,checkpoint=None):
         import imageio_ffmpeg
         from faster_whisper import WhisperModel
+        from backend.transcript_checkpoint import normalize_spans
         audio = workdir/"audio.wav"
         try:
             subprocess.run(
@@ -47,10 +48,6 @@ class Transcriber:
             )
         except (OSError,subprocess.SubprocessError):
             raise ProcessingError("audio_extraction_failed") from None
-        if self.model is None:
-            self.model = WhisperModel(os.getenv("FOCUSFLOW_WHISPER_MODEL","small"),
-                                      device=os.getenv("FOCUSFLOW_WHISPER_DEVICE","cpu"),
-                                      compute_type=os.getenv("FOCUSFLOW_WHISPER_COMPUTE","int8"))
         language = os.getenv("FOCUSFLOW_WHISPER_LANGUAGE","zh") or None
         # FFmpeg already produced PCM. Passing an ndarray bypasses PyAV's
         # changing audio-decoder API and bounds RAM for long recordings.
@@ -59,13 +56,27 @@ class Transcriber:
             if (stream.getframerate(), stream.getnchannels(), stream.getsampwidth()) != (16000, 1, 2):
                 raise ProcessingError("invalid_audio_format")
             block_frames = 15 * 60 * 16000
+            index=0
             while raw := stream.readframes(block_frames):
+                cached=checkpoint.load(index) if checkpoint else None
+                if cached is not None:
+                    spans.extend(cached)
+                    index+=1
+                    continue
+                if self.model is None:
+                    self.model = WhisperModel(os.getenv("FOCUSFLOW_WHISPER_MODEL","small"),
+                                              device=os.getenv("FOCUSFLOW_WHISPER_DEVICE","cpu"),
+                                              compute_type=os.getenv("FOCUSFLOW_WHISPER_COMPUTE","int8"))
                 offset = (stream.tell() - len(raw) // 2) * 1000 / 16000
                 samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768
                 result, _ = self.model.transcribe(samples, language=language, beam_size=5, vad_filter=True, word_timestamps=True)
-                spans.extend(Span(round(offset + segment.start * 1000),
-                                  round(offset + segment.end * 1000), segment.text.strip())
-                             for segment in result)
+                block=[Span(round(offset + segment.start * 1000),
+                            round(offset + segment.end * 1000), segment.text.strip()) for segment in result]
+                if checkpoint:
+                    block=normalize_spans(block,checkpoint.mapping)
+                    checkpoint.save(index,block)
+                spans.extend(block)
+                index+=1
         return spans
 
 
@@ -84,6 +95,13 @@ def download_authorized_youtube(job,workdir):
         return path
     except (OSError,ValueError,yt_dlp.utils.DownloadError):
         raise ProcessingError("youtube_download_failed") from None
+
+
+def transcribe_source(db,job,transcriber,path,workdir):
+    if type(transcriber) is Transcriber:
+        from backend.transcript_checkpoint import TranscriptCheckpoint
+        return transcriber(path,workdir,TranscriptCheckpoint(db,job))
+    return transcriber(path,workdir)
 
 
 def process_one(db, settings, ai, transcriber):
@@ -109,14 +127,14 @@ def process_one(db, settings, ai, transcriber):
                 if not path.is_file():
                     raise ProcessingError("source_file_missing")
                 duration = transcriber.duration(path)
-                spans = parse_captions(caption["content"]) if caption else transcriber(path,workdir)
+                spans = parse_captions(caption["content"]) if caption else transcribe_source(db,job,transcriber,path,workdir)
             elif caption:
                 duration = caption["duration_ms"]
                 spans = parse_captions(caption["content"])
             else:
                 path = download_authorized_youtube(job,workdir)
                 duration = transcriber.duration(path,require_video=False)
-                spans = transcriber(path,workdir)
+                spans = transcribe_source(db,job,transcriber,path,workdir)
             finish_job(db,job,spans,duration,ai)
     except (ProcessingError,ProviderError) as error:
         fail_job(db,job,str(error))
@@ -135,22 +153,32 @@ def main():
     from backend.lecture_youtube import process_queued_upload
     from backend.short_render_jobs import process_render
     from backend.youtube import YouTube
+    from backend.line import LineClient,process_rich_menus
+    from backend.hierarchy import backfill_one
+    from backend.short_studio import process_script_generation
+    from backend.multimodal import MultimodalProvider,process_multimodal
     parser = argparse.ArgumentParser()
     parser.add_argument("--once",action="store_true")
     args = parser.parse_args()
     settings = Settings.from_env()
     db = Database(settings.data_dir)
-    ai = AI(settings)
+    ai = AI(settings, usage_db=db)
     transcriber = Transcriber()
     youtube = YouTube.from_env()
+    line = LineClient.from_env()
+    multimodal = MultimodalProvider.from_env()
     try:
         while True:
             recover_stale(db)
             cleanup_media(db,settings.data_dir)
             maintain_youtube(db,youtube)
+            process_rich_menus(db,line)
+            generated = process_script_generation(db,ai)
             rendered = process_render(db,settings)
-            worked = process_one(db,settings,ai,transcriber) or rendered
+            worked = process_one(db,settings,ai,transcriber) or rendered or generated
             worked = process_queued_upload(db,settings,youtube) or worked
+            worked = backfill_one(db) or worked
+            worked = process_multimodal(db,settings,multimodal) or worked
             if args.once:
                 break
             if not worked:

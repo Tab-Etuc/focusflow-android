@@ -43,6 +43,7 @@ def set_captions(course_id: int,video_id: int,body: Captions,request: Request,us
         conn.execute("INSERT INTO video_captions(video_id,content,duration_ms,updated_at) VALUES(?,?,?,?) "
                      "ON CONFLICT(video_id) DO UPDATE SET content=excluded.content,duration_ms=excluded.duration_ms,updated_at=excluded.updated_at",
                      (video_id,body.content,body.duration_ms,now))
+        conn.execute("DELETE FROM transcript_checkpoints WHERE video_id=?",(video_id,))
         conn.execute("UPDATE videos SET status='queued',error=NULL,updated_at=? WHERE id=?", (now,video_id))
         bump(conn,video_id)
         record(conn,user,f"captions_updated:{video_id}")
@@ -94,9 +95,20 @@ def detach(course_id: int,video_id: int,request: Request,user=Depends(require_ro
 
 @router.delete("/{video_id}",status_code=204)
 def delete(course_id: int,video_id: int,request: Request,user=Depends(require_role(*MANAGERS))):
+    return delete_video(request,user,video_id,course_id)
+
+
+def delete_video(request,user,video_id,course_id=None):
     path=None
     with request.app.state.db.transaction() as conn:
-        row=require_video(conn,user,course_id,video_id,manage=True)
+        if course_id is None:
+            if user["role"] != "admin":
+                raise HTTPException(403,{"code":"admin_required"})
+            row=conn.execute("SELECT * FROM videos WHERE id=?",(video_id,)).fetchone()
+            if row is None:
+                raise HTTPException(404,{"code":"video_not_found"})
+        else:
+            row=require_video(conn,user,course_id,video_id,manage=True)
         owner_only(row,user)
         if user["role"]!="admin" and conn.execute(
             "SELECT 1 FROM course_videos cv JOIN courses c ON c.id=cv.course_id WHERE cv.video_id=? AND c.owner_id!=?",

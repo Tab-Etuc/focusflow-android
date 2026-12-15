@@ -30,6 +30,8 @@ import {
   formAction,
 } from "./ui";
 import { Media } from "./media";
+import { CourseInsights } from "./feature_parity";
+import { SceneEditor, FlowReview, GenerationQueue, RecutPanel } from "./short_studio";
 import { CourseGrid } from "./student";
 import {
   CourseOptions,
@@ -388,7 +390,8 @@ function Videos({ api, root }: { api: Api; root: string }) {
                     <Media
                       api={api}
                       path={root + "/videos/" + v.id + "/media"}
-                      youtube={v.youtube_id}
+                      youtube={v.playback_youtube_id || v.youtube_id}
+                      fallbackLocal={v.source_kind==="local"}
                     />
                   )}
                 </div>
@@ -459,6 +462,7 @@ function ScriptPanel({
                 <strong>{scene.narration}</strong>
                 <p>{scene.visual}</p>
                 <small>引用：{scene.cited_ids.join("、")}</small>
+                {script.status==="draft"&&<SceneEditor key={latest.version+":"+i} api={api} root={root} id={id} version={latest.version} index={i} scene={scene} reload={()=>{resource.reload();reload()}}/>}
               </div>
             ))}
           </div>
@@ -486,6 +490,7 @@ function ScriptPanel({
           </details>
           {script.status === "draft" && (
             <>
+              <FlowReview key={script.current_version} api={api} root={root} id={id} version={script.current_version}/>
               <label className="field">
                 <span>修改意見</span>
                 <textarea
@@ -568,6 +573,7 @@ function ScriptPanel({
               >
                 <Sparkles size={19} /> AI 自動生成影片
               </button>
+              <RecutPanel api={api} root={root} scriptId={script.id} version={script.current_version} reload={reload}/>
               <ManualShort
                 api={api}
                 root={root}
@@ -639,8 +645,9 @@ function AssetPanel({
           disabled={action.busy}
           onClick={() =>
             void action.run(async () => {
-              await api.json(path + "/upload", "POST");
+              const result=await api.json<Asset>(path + "/upload", "POST");
               reload();
+              if(result.status!=="uploaded")throw new Error(result.error||"YouTube 上傳未完成");
             }, "影片已上傳")
           }
         >
@@ -688,6 +695,7 @@ function AssetPanel({
           </button>
         </>
       )}
+      {["published","archived"].includes(asset.status)&&<button className="secondary" disabled={action.busy} onClick={()=>{const unpublish=asset.status==="published";if(window.confirm(unpublish?"下架後學生將無法觀看此成品，確定下架？":"重新發布此短影音？"))void action.run(async()=>{await api.json(path+(unpublish?"/unpublish":"/republish"),"POST",{version:asset.review_version});setPreview(false);reload();},unpublish?"已下架":"已重新發布")}}>{asset.status==="published"?"下架短影音":"重新發布"}</button>}
       <Feedback {...action} />
     </div>
   );
@@ -785,6 +793,7 @@ function ShortsStudio({ api, root }: { api: Api; root: string }) {
           ))}
         </Card>
       </div>
+      <GenerationQueue api={api} root={root} topics={topics.data?.items||[]} open={setScriptId} reload={reload}/>
       {scriptId && (
         <ScriptPanel
           key={scriptId}
@@ -801,7 +810,7 @@ function ShortsStudio({ api, root }: { api: Api; root: string }) {
           <div className="row spread data-row" key={job.id}>
             <div>
               <strong>{job.topic}</strong>
-              <p>{job.error || ""}</p>
+              <p>{job.render_mode==="recut"?"原片剪輯":"AI 配音短片"} · {job.error || ""}</p>
             </div>
             <span className="tag">{label(job.status)}</span>
           </div>
@@ -843,6 +852,7 @@ export function ManageCourse({
     ["videos", "影片管理", FileVideo],
     ["students", "修課名單", Users],
     ["shorts", "AI 短影音", Clapperboard],
+    ["insights", "學習分析 / FAQ", Sparkles],
   ] as const;
   return (
     <>
@@ -868,6 +878,8 @@ export function ManageCourse({
         <Videos api={api} root={root} />
       ) : tab === "students" ? (
         <Enrollments api={api} root={root} />
+      ) : tab === "insights" ? (
+        <CourseInsights api={api} root={root}/>
       ) : (
         <ShortsStudio api={api} root={root} />
       )}

@@ -1,4 +1,5 @@
 import json
+import logging
 import time
 
 import httpx
@@ -14,8 +15,9 @@ class ProviderError(RuntimeError):
 
 
 class AI:
-    def __init__(self, settings, transport=None):
+    def __init__(self, settings, transport=None, usage_db=None):
         self.settings = settings
+        self.usage_db = usage_db
         self.client = httpx.Client(
             timeout=httpx.Timeout(90, connect=10),
             limits=httpx.Limits(max_connections=16, max_keepalive_connections=8),
@@ -32,6 +34,20 @@ class AI:
             "embedding": bool(self.settings.embedding_url and self.settings.embedding_model),
         }
 
+    def record_usage(self, provider, model, usage):
+        if self.usage_db is None:
+            return
+        usage = usage if isinstance(usage,dict) else {}
+        def count(name):
+            value = usage.get(name)
+            return value if type(value) is int and 0<=value<2**63 else None
+        try:
+            with self.usage_db.transaction() as conn:
+                conn.execute("INSERT INTO ai_usage(provider,model,prompt_tokens,completion_tokens,created_at) VALUES(?,?,?,?,?)",
+                             (provider,model,count("prompt_tokens"),count("completion_tokens"),int(time.time())))
+        except Exception:
+            logging.getLogger(__name__).warning("AI usage persistence failed")
+
     def _post(self, url, credential, endpoint, payload):
         if not url:
             raise ProviderError("provider_not_configured")
@@ -39,7 +55,10 @@ class AI:
             headers = {"Authorization": "Bearer " + credential} if credential else {}
             response = self.client.post(url.rstrip("/") + endpoint, headers=headers, json=payload)
             response.raise_for_status()
-            return response.json()
+            result = response.json()
+            if isinstance(result,dict):
+                self.record_usage("embedding" if endpoint=="/embeddings" else "llm",payload["model"],result.get("usage"))
+            return result
         except httpx.TimeoutException:
             raise ProviderError("provider_timeout") from None
         except httpx.HTTPStatusError as error:
@@ -108,13 +127,15 @@ class AI:
         body = self._completion_body(system, payload, schema_name, schema, max_tokens)
         headers = {"Authorization": "Bearer " + self.settings.llm_key} if self.settings.llm_key else {}
         url = self.settings.llm_url.rstrip("/") + "/chat/completions"
-        content, finish = "", None
+        content, finish, usage = "", None, None
         try:
             with self.client.stream("POST", url, headers=headers, json={**body, "stream": True}) as response:
                 response.raise_for_status()
                 if "text/event-stream" not in response.headers.get("content-type", "").lower():
                     response.read()
-                    return self._decode_completion(response.json())
+                    result=response.json()
+                    self.record_usage("llm",body["model"],result.get("usage") if isinstance(result,dict) else None)
+                    return self._decode_completion(result)
                 started = time.monotonic()
                 for line in response.iter_lines():
                     if time.monotonic() - started > 180:
@@ -124,7 +145,10 @@ class AI:
                     data = line[5:].strip()
                     if data == "[DONE]":
                         break
-                    choices = json.loads(data)["choices"]
+                    result=json.loads(data)
+                    if result.get("usage") is not None:
+                        usage=result["usage"]
+                    choices = result["choices"]
                     if not choices:
                         continue
                     choice = choices[0]

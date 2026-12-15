@@ -72,7 +72,7 @@ def _reserve_quota(conn,settings,user_id,message_id):
     conn.execute("INSERT INTO question_usage(message_id,user_id,day,month) VALUES(?,?,?,?)",(message_id,user_id,day,month))
 
 
-def _begin(db,settings,actor,course_id,conversation_id,body):
+def _begin(db,settings,actor,course_id,conversation_id,body,source="web"):
     now=int(time.time())
     with db.transaction() as conn:
         actor=student_actor(conn,actor["id"])
@@ -88,8 +88,8 @@ def _begin(db,settings,actor,course_id,conversation_id,body):
         if conn.execute("SELECT 1 FROM messages WHERE conversation_id=? AND status='pending' LIMIT 1",(conversation_id,)).fetchone():
             raise HTTPException(409,{"code":"conversation_busy"})
         identifier=conn.execute(
-            "INSERT INTO messages(conversation_id,request_id,question,status,revision,created_at,updated_at) VALUES(?,?,?,'pending',?,?,?)",
-            (conversation_id,body.request_id,body.question,course["revision"],now,now),
+            "INSERT INTO messages(conversation_id,request_id,source,question,status,revision,created_at,updated_at) VALUES(?,?,?,?,'pending',?,?,?)",
+            (conversation_id,body.request_id,source,body.question,course["revision"],now,now),
         ).lastrowid
         _reserve_quota(conn,settings,actor["id"],identifier)
     return identifier,True
@@ -159,7 +159,7 @@ def message_result(db,actor,course_id,conversation_id,identifier):
         return _public(row,course["revision"],evidence)
 
 
-def _finalize(db,actor,course_id,message,ai,status,answer,ids,error,cache):
+def _finalize(db,actor,course_id,message,ai,status,answer,ids,error,cache,cache_hit=None):
     denied=False
     now=int(time.time())
     with db.transaction() as conn:
@@ -179,6 +179,9 @@ def _finalize(db,actor,course_id,message,ai,status,answer,ids,error,cache):
                 status,answer,ids,error="failed",None,[],"citation_source_changed"
         conn.execute("UPDATE messages SET status=?,answer=?,citation_ids=?,error=?,updated_at=? WHERE id=?",
                      (status,answer,json.dumps(ids),error,now,message["id"]))
+        if not denied and status=="answered" and cache_hit is not None:
+            conn.execute("UPDATE faq_cache SET hit_count=hit_count+1 WHERE course_id=? AND revision=? AND question=? AND embedding_model=? AND llm_model=?",
+                         (course_id,message["revision"],cache_hit,ai.settings.embedding_model,ai.settings.llm_model))
         if not denied and status=="answered" and cache is not None:
             question,vector=cache
             conn.execute(
@@ -207,6 +210,7 @@ def run_message(db,ai,actor,course_id,conversation_id,identifier,on_preview=None
         rows=_cache_rows(conn,ai,course_id,message["revision"]) if not history else []
         available=has_evidence(conn,course_id)
     status,answer,ids,error,cache="refused",REFUSAL,[],None,None
+    hit=None
     try:
         evidence=[]
         if available:
@@ -244,12 +248,12 @@ def run_message(db,ai,actor,course_id,conversation_id,identifier,on_preview=None
     except Exception as exc:
         logger.error("RAG processing failed: %s",type(exc).__name__)
         status,answer,ids,error,cache="failed",None,[],"internal_error",None
-    _finalize(db,actor,course_id,message,ai,status,answer,ids,error,cache)
+    _finalize(db,actor,course_id,message,ai,status,answer,ids,error,cache,hit["question"] if hit else None)
     return message_result(db,actor,course_id,conversation_id,identifier)
 
 
-def ask_question(db,settings,ai,actor,course_id,conversation_id,body):
-    identifier,created=_begin(db,settings,actor,course_id,conversation_id,body)
+def ask_question(db,settings,ai,actor,course_id,conversation_id,body,source="web"):
+    identifier,created=_begin(db,settings,actor,course_id,conversation_id,body,source)
     return run_message(db,ai,actor,course_id,conversation_id,identifier) if created else message_result(db,actor,course_id,conversation_id,identifier)
 
 

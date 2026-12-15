@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import QRCode from "qrcode";
-import { Api, User, Session, Course, label } from "./api";
+import { Api, User, Session, Course, label, isNative } from "./api";
 import {
   Card,
   Title,
@@ -271,7 +271,7 @@ export function FullProfile({
 export function LineBinding({ api, courseId }: { api: Api; courseId?: number }) {
   const state = useLoad(
     (signal) =>
-      api.json<{ linked: boolean; course_id: number | null; configured: boolean; demo: boolean }>(
+      api.json<{ linked: boolean; course_id: number | null; configured: boolean; demo: boolean; login_configured:boolean; rich_menu_configured:boolean }>(
         "/line/binding",
         "GET",
         undefined,
@@ -315,6 +315,8 @@ export function LineBinding({ api, courseId }: { api: Api; courseId?: number }) 
         <p>{state.data?.linked ? "已綁定 LINE 帳號" : "尚未綁定"}</p>
         {state.data && !state.data.configured && <p className="muted">LINE 助教已內建，服務憑證尚未設定。網頁課程問答仍可使用。</p>}
         {state.data?.demo && <p className="muted">請註冊自己的學生帳號後綁定 LINE。</p>}
+        <p className="muted">LINE Login：{state.data?.login_configured?"已設定":"API 尚未配置"} · 圖文選單：{state.data?.rich_menu_configured?"已設定":"API 尚未配置"}</p>
+        <button className="secondary" disabled={action.busy||!state.data?.login_configured||state.data.demo||isNative} onClick={()=>{if(window.confirm("以 LINE Login 連結帳號，並允許更新既有綁定？"))void action.run(async()=>{const result=await api.json<{url:string}>("/line/login/start","POST",{course_id:course?Number(course):null,replace_existing:true});const url=new URL(result.url);if(url.origin!=="https://access.line.me")throw new Error("無效的 LINE 授權網址");window.location.assign(url.toString());})}}>使用 LINE Login 綁定</button>
         <label className="field">
           <span>指定課程（選填）</span>
           <select value={course} disabled={!!courseId} onChange={(e) => setCourse(e.target.value)}>

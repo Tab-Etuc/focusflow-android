@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Api, Course, Video, Script, label } from "./api";
+import { MultimodalIndex } from "./feature_parity";
 import {
   Card,
   Feedback,
@@ -568,6 +569,7 @@ export function VideoOptions({
               </button>
             </>
           )}
+          {video.source_kind === "local" && video.status === "completed" && <MultimodalIndex api={api} path={path}/>}
           <label className="field">
             <span>移除教材</span>
             <select

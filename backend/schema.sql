@@ -123,6 +123,14 @@ CREATE TABLE IF NOT EXISTS video_captions (
     duration_ms INTEGER NOT NULL CHECK(duration_ms>0),
     updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS transcript_checkpoints (
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    source_key TEXT NOT NULL,
+    profile TEXT NOT NULL,
+    block_index INTEGER NOT NULL,
+    spans TEXT NOT NULL,
+    PRIMARY KEY(video_id,source_key,profile,block_index)
+);
 CREATE TABLE IF NOT EXISTS segments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
@@ -135,6 +143,44 @@ CREATE TABLE IF NOT EXISTS segments (
     dimension INTEGER NOT NULL CHECK(dimension>0)
 );
 CREATE INDEX IF NOT EXISTS segments_video ON segments(video_id,start_ms,id);
+CREATE TABLE IF NOT EXISTS segment_parents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    start_ms INTEGER NOT NULL,end_ms INTEGER NOT NULL,
+    vector BLOB NOT NULL,model TEXT NOT NULL,dimension INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS parent_video ON segment_parents(video_id);
+CREATE TABLE IF NOT EXISTS segment_parent_children (
+    parent_id INTEGER NOT NULL REFERENCES segment_parents(id) ON DELETE CASCADE,
+    segment_id INTEGER NOT NULL REFERENCES segments(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    PRIMARY KEY(parent_id,segment_id)
+);
+CREATE INDEX IF NOT EXISTS parent_child_segment ON segment_parent_children(segment_id);
+CREATE TABLE IF NOT EXISTS multimodal_jobs (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    actor_id INTEGER NOT NULL REFERENCES users(id),
+    revision INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN ('pending','running','completed','failed')),
+    error TEXT,updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS multimodal_vectors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    segment_id INTEGER NOT NULL REFERENCES segments(id) ON DELETE CASCADE,
+    modality TEXT NOT NULL CHECK(modality IN ('audio','video')),
+    start_ms INTEGER NOT NULL,end_ms INTEGER NOT NULL,model TEXT NOT NULL,dimension INTEGER NOT NULL,vector BLOB NOT NULL,
+    UNIQUE(segment_id,modality)
+);
+CREATE INDEX IF NOT EXISTS multimodal_video ON multimodal_vectors(video_id,model);
+CREATE TABLE IF NOT EXISTS multimodal_usage (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,count INTEGER NOT NULL,
+    PRIMARY KEY(user_id,day)
+);
+CREATE TABLE IF NOT EXISTS hierarchy_indexed (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS segments_fts USING fts5(terms,content='segments',content_rowid='id');
 CREATE TRIGGER IF NOT EXISTS segments_insert AFTER INSERT ON segments BEGIN
     INSERT INTO segments_fts(rowid,terms) VALUES(new.id,new.terms);
@@ -178,6 +224,7 @@ CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     request_id TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'web' CHECK(source IN ('web','line')),
     question TEXT NOT NULL,
     answer TEXT,
     status TEXT NOT NULL CHECK(status IN ('pending','answered','partial','refused','failed')),
@@ -210,8 +257,26 @@ CREATE TABLE IF NOT EXISTS faq_cache (
     answer TEXT NOT NULL,
     citation_ids TEXT NOT NULL,
     created_at INTEGER NOT NULL,
+    hit_count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(course_id,revision,question,embedding_model,llm_model)
 );
+CREATE TABLE IF NOT EXISTS learning_resources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    url TEXT NOT NULL,
+    keywords TEXT NOT NULL,
+    UNIQUE(course_id,url)
+);
+CREATE TABLE IF NOT EXISTS ai_usage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    prompt_tokens INTEGER,
+    completion_tokens INTEGER,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ai_usage_time ON ai_usage(created_at,provider,model);
 CREATE TRIGGER IF NOT EXISTS course_invalidate_faq AFTER UPDATE OF revision ON courses WHEN old.revision!=new.revision BEGIN
     DELETE FROM faq_cache WHERE course_id=new.id;
 END;
@@ -264,6 +329,27 @@ CREATE TABLE IF NOT EXISTS line_bindings (
     selecting INTEGER NOT NULL DEFAULT 0 CHECK(selecting IN (0,1)),
     linked_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS line_login_states (
+    state_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    session_hash TEXT NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,
+    course_id INTEGER REFERENCES courses(id) ON DELETE CASCADE,
+    nonce TEXT NOT NULL, verifier TEXT NOT NULL,
+    replace_existing INTEGER NOT NULL CHECK(replace_existing IN (0,1)),
+    expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS line_login_expiry ON line_login_states(expires);
+CREATE TABLE IF NOT EXISTS line_menu_jobs (
+    line_id TEXT PRIMARY KEY,
+    generation INTEGER NOT NULL DEFAULT 1,
+    next_attempt INTEGER NOT NULL DEFAULT 0
+);
+CREATE TRIGGER IF NOT EXISTS line_menu_linked AFTER INSERT ON line_bindings BEGIN
+    INSERT INTO line_menu_jobs(line_id) VALUES(new.line_id) ON CONFLICT(line_id) DO UPDATE SET generation=generation+1,next_attempt=0;
+END;
+CREATE TRIGGER IF NOT EXISTS line_menu_unlinked AFTER DELETE ON line_bindings BEGIN
+    INSERT INTO line_menu_jobs(line_id) VALUES(old.line_id) ON CONFLICT(line_id) DO UPDATE SET generation=generation+1,next_attempt=0;
+END;
 CREATE TABLE IF NOT EXISTS line_events (
     event_id TEXT PRIMARY KEY,
     state TEXT NOT NULL CHECK(state IN ('processing','ready','done')),
@@ -333,6 +419,11 @@ CREATE TABLE IF NOT EXISTS youtube_cleanup (
     youtube_id TEXT PRIMARY KEY,
     attempted_at INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS media_consents (
+    course_id INTEGER PRIMARY KEY REFERENCES courses(id) ON DELETE CASCADE,
+    terms_version INTEGER NOT NULL,granted INTEGER NOT NULL CHECK(granted IN (0,1)),
+    actor_id INTEGER NOT NULL REFERENCES users(id),updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS short_assets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
@@ -341,6 +432,7 @@ CREATE TABLE IF NOT EXISTS short_assets (
     owner_id INTEGER NOT NULL REFERENCES users(id),
     storage_id TEXT NOT NULL UNIQUE,
     title TEXT NOT NULL,
+    production_mode TEXT NOT NULL DEFAULT 'synthetic' CHECK(production_mode IN ('synthetic','recut')),
     status TEXT NOT NULL CHECK(status IN ('queued','uploading','uploaded','upload_failed','upload_unknown','published','rejected')),
     youtube_id TEXT UNIQUE,
     playable INTEGER NOT NULL DEFAULT 0 CHECK(playable IN (0,1)),
@@ -348,6 +440,8 @@ CREATE TABLE IF NOT EXISTS short_assets (
     reason TEXT,
     error TEXT,
     published_at INTEGER,
+    archived_at INTEGER,
+    archive_reason TEXT,
     checked_at INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
@@ -360,6 +454,16 @@ CREATE TRIGGER IF NOT EXISTS short_asset_cleanup AFTER DELETE ON short_assets BE
     INSERT OR IGNORE INTO youtube_cleanup(youtube_id) SELECT old.youtube_id WHERE old.youtube_id IS NOT NULL;
 END;
 
+CREATE TABLE IF NOT EXISTS short_generation_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    owner_id INTEGER NOT NULL REFERENCES users(id),
+    topic TEXT NOT NULL, revision INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('pending','running','completed','failed','cancelled')),
+    script_id INTEGER REFERENCES short_scripts(id) ON DELETE SET NULL,
+    error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS short_generation_queue ON short_generation_jobs(status,id);
 CREATE TABLE IF NOT EXISTS short_render_jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
@@ -367,6 +471,7 @@ CREATE TABLE IF NOT EXISTS short_render_jobs (
     script_version INTEGER NOT NULL,
     owner_id INTEGER NOT NULL REFERENCES users(id),
     asset_id INTEGER REFERENCES short_assets(id) ON DELETE SET NULL,
+    render_mode TEXT NOT NULL DEFAULT 'synthetic' CHECK(render_mode IN ('synthetic','recut')),
     status TEXT NOT NULL CHECK(status IN ('pending','rendering','completed','failed')),
     attempt INTEGER NOT NULL DEFAULT 0,
     error TEXT,

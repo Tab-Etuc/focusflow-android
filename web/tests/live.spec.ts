@@ -70,9 +70,8 @@ test("desktop student: actual media, transcript, model answer, citation, grading
     animations: "disabled",
   });
   await page.getByRole("button", { name: "短影音牆", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "SQL｜LEFT JOIN" }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: /SQL｜LEFT JOIN/ }).click();
+  await expect(page.getByRole("heading", { name: "SQL｜LEFT JOIN" })).toBeVisible();
   const short = page.locator("video");
   await expect
     .poll(() => short.evaluate((v) => (v as HTMLVideoElement).readyState), {

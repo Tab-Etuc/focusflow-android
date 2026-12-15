@@ -29,6 +29,7 @@ export interface Video {
   status: string;
   youtube_id: string | null;
   source_kind: string;
+  playback_youtube_id?: string | null;
   duration_ms: number | null;
   error: string | null;
 }
@@ -68,6 +69,7 @@ export interface Short {
   title: string;
   course_id: number;
   course_name: string;
+  published_at?: number;
   youtube_id: string | null;
 }
 export interface Script {
@@ -102,6 +104,7 @@ export interface RenderJob {
   status: string;
   error: string | null;
   asset_id: number | null;
+  render_mode?: string;
 }
 export interface Enrollment {
   id: number;
@@ -393,6 +396,8 @@ export const labels: Record<string, string> = {
   approved: "已核准",
   uploaded: "待審核",
   pending: "等待生成",
+  running:"生成中",
+  cancelled:"已取消",
   stale: "教材已更新，請重新提問",
   rendering: "生成中",
   rejected: "已退回",

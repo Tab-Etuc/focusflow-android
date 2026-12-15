@@ -83,12 +83,20 @@ class YouTube:
         return status.get("uploadStatus")=="processed" and status.get("privacyStatus") in ("unlisted","public") and status.get("embeddable") is True
 
     def private(self,identifier):
+        return self.set_privacy(identifier,"private")
+
+    def unlisted(self,identifier):
+        return self.set_privacy(identifier,"unlisted")
+
+    def set_privacy(self,identifier,privacy):
+        if privacy not in ("private","unlisted"):
+            raise ValueError("Invalid privacy status")
         headers=self._headers()
         try:
             response=self.client.put("https://www.googleapis.com/youtube/v3/videos",headers=headers,
-                params={"part":"status"},json={"id":identifier,"status":{"privacyStatus":"private"}})
+                params={"part":"status"},json={"id":identifier,"status":{"privacyStatus":privacy}})
             response.raise_for_status()
-            if response.json()["status"]["privacyStatus"]!="private":
+            if response.json()["status"]["privacyStatus"]!=privacy:
                 raise ValueError
         except (httpx.HTTPError,ValueError,KeyError,TypeError):
             raise ProviderError("youtube_privacy_failed") from None

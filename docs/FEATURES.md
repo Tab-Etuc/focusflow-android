@@ -32,7 +32,7 @@
 
 其他功能：AI 互動教室、SQL 互動實驗、AI 反轉教室、AI 測驗、離線加密教材及筆記、教學短影音自動配音／字幕／渲染、30 秒展示頁。
 
-架構差異：使用 SQLite 交易與 FTS5 + 向量混合檢索取代原手冊的 MongoDB 技術選型；CSV 新帳號使用一次性邀請碼。影片處理在同一受控資料庫的 worker 執行，不依賴對外回報 API。一般知識補充會明確標記無教材引用。YouTube 匯入可由教師提供字幕，或在確認取得授權後啟用下載處理；本機原始影片維持授權播放，YouTube 發布提供不公開影片連結。YouTube 嵌入可跳時間碼，本機影片的觀看進度以實際播放區間累計。
+架構差異：使用 SQLite 交易與 FTS5 + 向量混合檢索取代原手冊的 MongoDB 技術選型；CSV 新帳號使用一次性邀請碼。影片處理在同一受控資料庫的 worker 執行，不依賴對外回報 API。一般知識補充會明確標記無教材引用。YouTube 匯入可由教師提供字幕，或在確認取得授權後啟用下載處理；本機原始影片維持授權播放，YouTube 發布提供不公開影片連結。YouTube IFrame API 與本機播放器均支援時間碼跳轉、逐字稿同步與播放區間累計；上傳到 YouTube 的本機影片仍保留授權本機播放備援。
 
 ## 外部服務設定
 
@@ -55,6 +55,36 @@ LINE：在 LINE Developers 啟用 webhook，網址為系統公開 HTTPS origin �
 YouTube：在教師新增單支或批次本機影片時，明確選擇是否於索引完成後自動上傳不公開影片；選擇後由 worker 排隊執行，未配置 OAuth 時保留待處理。亦可於已完成的教材管理頁手動上傳，或從課程短影音成品審核頁上傳。刪除自有影片及退回外部成品會排程轉私人；保留本機上傳與審核流程。
 
 SMTP：啟用 TLS 郵件服務，登入頁「忘記密碼」會產生 6 位驗證碼、10 分鐘有效、錯誤次數上限 5 次，成功後撤銷既有 Session。
+
+## 原版 GitHub 功能差異補強（2026-12-15）
+
+對照 Hao-weii/focusflow 原版的 2026-10-13 手冊版本與 2026-12-02 主分支，以獨立實作補齊差異。
+
+| 功能 | 實作位置 |
+|---|---|
+| YouTube IFrame 觀看進度、逐字稿同步、自動上傳後切換播放來源與本機備援 | web/src/youtube_media.tsx、media.tsx、student.tsx、backend/videos.py |
+| FAQ 命中統計、熱門問題、引用片段與課程學習分析 | backend/feature_parity.py、qa.py、web/src/feature_parity.tsx |
+| 教師維護延伸資源、學生依問題關鍵字推薦 | backend/feature_parity.py |
+| 管理員獨立入口、全站影片搜尋與刪除、事件與模型用量統計 | backend/web_support.py、feature_parity.py、ai.py |
+| LINE Login PKCE、一次性狀態與回呼驗證、綁定圖文選單工作 | backend/line_login.py、line.py |
+| 短影音縮圖卡片、直式播放器、下架與重發、外部隱私清理 | backend/short_lifecycle.py、short_assets.py、web/src/student.tsx |
+| 短影音背景生成、取消、逐幕改稿／AI 重寫、連貫檢查與版本 | backend/short_studio.py、web/src/short_studio.tsx |
+| 原片時間碼剪輯、保留原音、字幕與 9:16 直式成品、教材授權撤回 | backend/recut.py、media_consent.py、short_render_jobs.py |
+| 逐字稿術語正規化與 15 分鐘轉錄 checkpoint；Parent–Child 向量檢索 | backend/transcript_checkpoint.py、hierarchy.py、retrieval.py、processing.py |
+| 選用影像與音訊 Embedding、索引與課程內語意搜尋 | backend/multimodal.py、web/src/feature_parity.tsx |
+| 外部服務狀態、模型連線檢查、費率估算與 YouTube 任務復原 | backend/feature_parity.py、web/src/feature_parity.tsx |
+
+### 新增選用環境設定
+
+所有金鑰保持空值或未設定；使用私有環境檔，更新後重啟 API 與 Worker。管理後台僅顯示配置狀態與連線檢查，不提供透過網頁寫入正式金鑰。
+
+- LINE Login：LINE_LOGIN_CHANNEL_ID、LINE_LOGIN_CHANNEL_SECRET、LINE_LOGIN_REDIRECT_URI（公開 HTTPS 網址加上 /app/?line_callback=1）。LINE Login 與 Messaging channel 應屬於相同 provider。Web 可進行 OAuth；Android 保留原一次性綁定碼。LINE_BOUND_RICH_MENU_ID 可填入已建立的 Rich Menu ID。
+- 多模態：GEMINI_MULTIMODAL_API_KEY、GEMINI_MULTIMODAL_MODEL。未配置時停用索引及搜尋，明確呈現「API 尚未配置」。由教師同意後，每部影片至多取樣 12 個片段，每個片段最多 15 秒；影像與音訊搜尋結果獨立顯示，不冒充文字問答證據。
+- 選用費率：FOCUSFLOW_LLM_INPUT_USD_PER_MILLION、FOCUSFLOW_LLM_OUTPUT_USD_PER_MILLION、FOCUSFLOW_EMBEDDING_INPUT_USD_PER_MILLION。僅依模型服務實際回傳的用量估算；沒有費率或用量資料時顯示未設定，非帳單金額。
+- 階層檢索：FOCUSFLOW_HIERARCHICAL_RETRIEVAL 預設 1，使用相鄰三個葉片段向量的正規化平均作為 Parent，與既有文字檢索融合，引用仍為實際葉片段。
+- YouTube 不確定上傳狀態保留待人工確認；管理端可以檢查已有 ID、重排隱私清理，避免因盲目重傳而產生重複影片。
+
+外部服務完整端到端驗收需配置合法憑證；測試 adapter 僅驗證業務流程與錯誤處理。原片剪輯使用已取得授權且本機可讀取的來源影片，字幕依來源時間區間編排。
 
 ## 驗收方式
 

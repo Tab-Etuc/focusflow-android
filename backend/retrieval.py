@@ -6,6 +6,7 @@ import numpy as np
 
 from backend.ai import ProviderError
 from backend.processing import terms
+from backend.hierarchy import hierarchy_ranks
 
 CANDIDATES = 30
 TOP_K = 15
@@ -100,7 +101,7 @@ def _keyword_ranks(conn,course_id,question):
 
 def retrieve(conn,course_id,question,vector,model):
     scores={}
-    for ranked in (_vector_ranks(conn,course_id,vector,model),_keyword_ranks(conn,course_id,question)):
+    for ranked in (_vector_ranks(conn,course_id,vector,model),_keyword_ranks(conn,course_id,question),hierarchy_ranks(conn,course_id,vector,model)):
         for rank,identifier in enumerate(ranked,1):
             scores[identifier]=scores.get(identifier,0)+1/(60+rank)
     ids=sorted(scores,key=lambda identifier:(-scores[identifier],identifier))[:TOP_K]

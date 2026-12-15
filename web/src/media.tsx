@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Api, ApiError, errorText, isNative } from "./api";
 import { enterPip } from "./device";
 import { Feedback } from "./ui";
+import { YouTubeMedia } from "./youtube_media";
 
 export interface Seek {
   seconds: number;
@@ -11,6 +12,7 @@ export function Media({
   api,
   path,
   youtube,
+  fallbackLocal = false,
   seek,
   onTime,
   onProgress,
@@ -19,6 +21,7 @@ export function Media({
   api: Api;
   path: string;
   youtube?: string | null;
+  fallbackLocal?: boolean;
   seek?: Seek;
   onTime?: (seconds: number) => void;
   onProgress?: (start: number, end: number) => void;
@@ -27,7 +30,9 @@ export function Media({
   const video = useRef<HTMLVideoElement>(null),
     [src, setSrc] = useState(""),
     [error, setError] = useState("");
-  const [loading, setLoading] = useState(!youtube);
+  const [failedYoutube,setFailedYoutube]=useState<string>();
+  const activeYoutube=youtube && youtube!==failedYoutube && /^[A-Za-z0-9_-]{11}$/.test(youtube) ? youtube : null;
+  const [loading, setLoading] = useState(!activeYoutube);
   const pendingPosition = useRef<{ seconds: number; resume: boolean } | null>(null);
   const played = useRef<{ start: number; last: number; wall: number } | null>(
     null,
@@ -35,7 +40,7 @@ export function Media({
   const callback = useRef(onProgress);
   callback.current = onProgress;
   useEffect(() => {
-    if (youtube) return;
+    if (activeYoutube) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let currentUrl = "";
@@ -87,7 +92,7 @@ export function Media({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [api, path, youtube]);
+  }, [api, path, activeYoutube]);
   useEffect(() => {
     const element = video.current;
     if (!element || !seek) return;
@@ -99,7 +104,7 @@ export function Media({
         resume: pendingPosition.current?.resume ?? !element.paused,
       };
     }
-  }, [seek, path]);
+  }, [seek, path, activeYoutube]);
   function restorePosition() {
     const element = video.current;
     const pending = pendingPosition.current;
@@ -145,23 +150,9 @@ export function Media({
       played.current = { start: t, last: t, wall: now };
     }
   }
-  if (youtube && /^[A-Za-z0-9_-]{11}$/.test(youtube))
-    return (
-      <iframe
-        className={"media " + (vertical ? "vertical" : "")}
-        title="YouTube 影片"
-        src={
-          "https://www.youtube-nocookie.com/embed/" +
-          youtube +
-          "?start=" +
-          Math.floor(seek?.seconds || 0)
-        }
-        key={youtube + ":" + (seek?.revision || 0)}
-        referrerPolicy="strict-origin-when-cross-origin"
-        allow="fullscreen; encrypted-media; picture-in-picture"
-        allowFullScreen
-      />
-    );
+  if (activeYoutube)
+    return <YouTubeMedia id={activeYoutube} seek={seek} onTime={onTime} onProgress={onProgress} vertical={vertical}
+      onUnavailable={fallbackLocal?()=>setFailedYoutube(activeYoutube):undefined}/>;
   return (
     <>
       <Feedback busy={loading} error={error} />

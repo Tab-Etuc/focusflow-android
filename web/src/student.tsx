@@ -43,6 +43,7 @@ import { LineBinding } from "./account";
 import { recognizeVoice, voiceAvailable } from "./device";
 import type { Session } from "./api";
 import { StudyTools, VideoStudy } from "./study";
+import { ExtendedResources, MultimodalSearch } from "./feature_parity";
 import { Classroom } from "./classroom";
 import { InteractiveLab } from "./lab";
 import { ReverseClassroom } from "./reverse-classroom";
@@ -353,12 +354,15 @@ function ChatPanel({
   root,
   choose,
   onAnswered,
+  currentSegment,
 }: {
   api: Api;
   root: string;
   choose: (c: Citation) => void;
   onAnswered: () => void;
+  currentSegment?: Transcript;
 }) {
+  const faq = useLoad(signal => api.json<{items:{question:string}[]}>(root+"/faqs?limit=5","GET",undefined,signal),[api,root]);
   const conversations = useLoad(
     (signal) =>
       api.list<{ id: number }>(
@@ -496,9 +500,9 @@ function ChatPanel({
     conversations.reload();
     return created.id;
   }
-  const submit = () =>
+  const submit = (preset?:string) =>
     void action.run(async () => {
-      const text = question.trim();
+      const text = (preset ?? question).trim();
       if (!text || pendingId != null) return;
       let id = selected;
       if (!id) id = await createConversation();
@@ -593,7 +597,7 @@ function ChatPanel({
         followLatest.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
       }}>
         {!messages.length && !submitted && !loadingHistory && (
-          <Empty>試著問「LEFT JOIN 保留哪一張表？」</Empty>
+          <div className="stack"><Empty>試著問「LEFT JOIN 保留哪一張表？」</Empty>{!!faq.data?.items.length&&<><small className="muted">同學常問</small>{faq.data.items.slice(0,3).map(item=><button className="secondary" key={item.question} disabled={action.busy} onClick={()=>submit(item.question)}>{item.question}</button>)}</>}</div>
         )}
         {messages.map((m) => (
           <div key={m.id} className="chat-message">
@@ -610,6 +614,7 @@ function ChatPanel({
                 {m.error && " · " + errorLabel(m.error)}
               </p>
               <Citations items={m.citations} choose={choose} />
+              {m.answer && m.status !== "pending" && <><button className="link" onClick={()=>void action.run(async()=>{await navigator.clipboard.writeText(m.answer!);},"已複製回答")}>複製回答</button><ExtendedResources api={api} root={root} question={m.question}/></>}
               {selected != null && <StudyTools key={m.id+":"+m.attempt} api={api} root={root} conversation={selected} message={m} choose={choose}/>}
               {m.status === "failed" && m.attempt < 3 && (
                 <button
@@ -683,7 +688,8 @@ function ChatPanel({
           載入更多對話紀錄
         </button>
       )}
-      <form onSubmit={(e) => formAction(e, submit)} className="stack">
+      <form onSubmit={(e) => formAction(e, () => submit())} className="stack">
+        {currentSegment && <button type="button" className="secondary" disabled={action.busy||pendingId!=null} onClick={()=>submit(("請解釋這段：「"+currentSegment.text.slice(0,38)+"」").slice(0,50))}>這段在講什麼</button>}
         <label className="field">
           <span>問題（最多 50 字）</span>
           <textarea
@@ -788,7 +794,8 @@ export function Lesson({
             <Media
               api={api}
               path={path + "/media"}
-              youtube={video.youtube_id}
+              youtube={video.playback_youtube_id || video.youtube_id}
+              fallbackLocal={video.source_kind==="local"}
               seek={seek}
               onTime={setTime}
               onProgress={(start, end) =>
@@ -810,6 +817,7 @@ export function Lesson({
             />
           )}
           <VideoStudy key={path} api={api} path={path} root={root} choose={choose} contextRevision={contextRevision}/>
+          <MultimodalSearch api={api} root={root} choose={choose}/>
           <Card title="同步逐字稿">
             <Feedback error={transcript.error} busy={transcript.loading} />
             {segments.length === 0 && <Empty>尚無逐字稿</Empty>}
@@ -861,7 +869,7 @@ export function Lesson({
           </Card>
           <QuizPanel api={api} path={path} choose={choose} />
         </div>
-        <ChatPanel api={api} root={root} choose={choose} onAnswered={()=>setContextRevision(n=>n+1)} />
+        <ChatPanel api={api} root={root} choose={choose} currentSegment={segments.find(s=>time*1000>=s.start_ms&&time*1000<s.end_ms)} onAnswered={()=>setContextRevision(n=>n+1)} />
       </div>
     </>
   );
@@ -884,40 +892,25 @@ export function ShortsWall({ api }: { api: Api }) {
     </>
   );
 }
+function ShortTile({api,item,onClick}:{api:Api;item:Short;onClick:()=>void}) {
+  const [thumbnail,setThumbnail]=useState("");
+  useEffect(()=>{const controller=new AbortController();let objectUrl="";if(!item.youtube_id)void api.blob("/courses/"+item.course_id+"/short-assets/"+item.id+"/thumbnail",controller.signal).then(blob=>{if(!controller.signal.aborted){objectUrl=URL.createObjectURL(blob);setThumbnail(objectUrl)}}).catch(()=>{});return()=>{controller.abort();if(objectUrl)URL.revokeObjectURL(objectUrl)}},[api,item.id,item.course_id,item.youtube_id]);
+  const source=item.youtube_id&&/^[A-Za-z0-9_-]{11}$/.test(item.youtube_id)?"https://i.ytimg.com/vi/"+item.youtube_id+"/hqdefault.jpg":thumbnail;
+  return <button className="short-wall-tile" onClick={onClick}><div>{source?<img src={source} alt="" loading="lazy" />:<PlayCircle size={46}/>}</div><section><strong>{item.title}</strong><small className="muted">{item.course_name}</small>{item.published_at&&<small className="muted">{new Date(item.published_at*1000).toLocaleDateString("zh-TW")}</small>}</section></button>;
+}
 function ShortPlayer({ api, items }: { api: Api; items: Short[] }) {
-  const [index, setIndex] = useState(0);
-  const item = items[Math.min(index, items.length - 1)];
-  return (
-    <Card className="short-card" title={item.title} side={<Clapperboard />}>
-      <p className="muted">{item.course_name}</p>
-      <Media
-        key={item.id}
-        api={api}
-        path={
-          "/courses/" + item.course_id + "/short-assets/" + item.id + "/media"
-        }
-        youtube={item.youtube_id}
-        vertical
-      />
-      <div className="row spread">
-        <button
-          className="secondary"
-          disabled={index <= 0}
-          onClick={() => setIndex((i) => i - 1)}
-        >
-          上一支
-        </button>
-        <span>
-          {Math.min(index + 1, items.length)} / {items.length}
-        </span>
-        <button
-          className="secondary"
-          disabled={index >= items.length - 1}
-          onClick={() => setIndex((i) => i + 1)}
-        >
-          下一支
-        </button>
-      </div>
-    </Card>
-  );
+  const [index,setIndex]=useState<number|null>(null);
+  const dialog=useRef<HTMLDialogElement>(null);
+  const item=index===null?undefined:items[index];
+  useEffect(()=>{if(item&&!dialog.current?.open)dialog.current?.showModal();else if(!item&&dialog.current?.open)dialog.current?.close()},[item]);
+  return <>
+    <div className="short-wall-grid">{items.map((short,i)=><ShortTile key={short.id} api={api} item={short} onClick={()=>setIndex(i)}/>)}</div>
+    <dialog ref={dialog} className="short-wall-dialog" onCancel={()=>setIndex(null)} onClick={e=>{if(e.target===dialog.current)setIndex(null)}}>
+      {item&&<div className="stack">
+        <div className="row spread"><div><h2>{item.title}</h2><p className="muted">{item.course_name}</p></div><button className="secondary" aria-label="關閉短影音" onClick={()=>setIndex(null)}>關閉</button></div>
+        <Media key={item.id} api={api} path={"/courses/"+item.course_id+"/short-assets/"+item.id+"/media"} youtube={item.youtube_id} vertical/>
+        <div className="row spread"><button className="secondary" disabled={index===0} onClick={()=>setIndex(i=>Math.max(0,(i??0)-1))}>上一支</button><span>{(index??0)+1} / {items.length}</span><button className="secondary" disabled={index===items.length-1} onClick={()=>setIndex(i=>Math.min(items.length-1,(i??0)+1))}>下一支</button></div>
+      </div>}
+    </dialog>
+  </>;
 }

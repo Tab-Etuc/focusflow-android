@@ -61,6 +61,7 @@ import {
 } from "./local";
 import { ApiError } from "./api";
 import { AdminUserEditor } from "./admin_user";
+import { AdminInsights, AdminVideoLibrary } from "./feature_parity";
 import "./style.css";
 
 const roles = ["student", "teacher", "admin"] as const;
@@ -78,7 +79,8 @@ function Login({
 }: {
   onLogin: (base: string, session: Session) => void;
 }) {
-  const [role, setRole] = useState<Role>("student"),
+  const adminEntry = !isNative && new URLSearchParams(window.location.search).get("role") === "admin";
+  const [role, setRole] = useState<Role>(adminEntry ? "admin" : "student"),
     [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
     [name, setName] = useState(""),
@@ -141,7 +143,7 @@ function Login({
             <Logo />
           </div>
           <p className="eyebrow">WELCOME TO FOCUSFLOW</p>
-          <h1>{register ? "建立學生帳號" : "歡迎回來"}</h1>
+          <h1>{adminEntry ? "管理員登入" : register ? "建立學生帳號" : "歡迎回來"}</h1>
           <p className="muted">登入 FocusFlow，開始你的學習旅程。</p>
           {recovery ? (
             <AccountRecovery
@@ -154,7 +156,7 @@ function Login({
             <>
               {!register && (
                 <div className="role-picker">
-                  {roles.map((value) => (
+                  {roles.filter(value => !adminEntry || value === "admin").map((value) => (
                     <button
                       key={value}
                       className={role === value ? "selected" : ""}
@@ -196,7 +198,7 @@ function Login({
                 <Submit busy={action.busy}>
                   {register ? "註冊並登入" : "登入"} <ArrowRight size={18} />
                 </Submit>
-                {!register && (
+                {!register && !adminEntry && (
                   <button
                     className="secondary"
                     type="button"
@@ -207,7 +209,7 @@ function Login({
                   </button>
                 )}
               </form>
-              <button
+              {!adminEntry && <button
                 className="link"
                 onClick={() => {
                   setRegister((v) => !v);
@@ -215,7 +217,8 @@ function Login({
                 }}
               >
                 {register ? "返回登入" : "學生自助註冊"}
-              </button>
+              </button>}
+              {adminEntry && <a href="/app/">返回一般登入</a>}
               <div className="row wrap">
                 <button
                   className="link"
@@ -655,6 +658,14 @@ function Workspace({
   useEffect(() => {
     if (user.role !== "student") return;
     const params = new URLSearchParams(window.location.search);
+    if(params.get("line_callback")==="1") {
+      const code=params.get("code"),oauthState=params.get("state");
+      window.history.replaceState(null,"",window.location.pathname);
+      setPage("line");
+      if(code&&oauthState)void action.run(async()=>{await api.json("/line/login/complete","POST",{code,state:oauthState});setPage("home");setTimeout(()=>setPage("line"),0);},"LINE 帳號已綁定");
+      else void action.run(async()=>{throw new Error("LINE 授權未完成")});
+      return;
+    }
     const courseId = Number(params.get("course"));
     const videoId = Number(params.get("video"));
     const seconds = Number(params.get("t") || 0);
@@ -703,7 +714,7 @@ function Workspace({
         ]
       : []),
     ...(user.role === "admin"
-      ? [{ page: "users", title: "帳號管理", icon: Users }]
+      ? [{ page: "users", title: "帳號管理", icon: Users }, { page: "video-library", title: "全站影片", icon: PlayCircle }, {page:"insights",title:"使用統計",icon:Activity}]
       : []),
     {
       page: "reports",
@@ -843,6 +854,10 @@ function Workspace({
             <ShortsWall api={api} />
           ) : page === "users" && user.role === "admin" ? (
             <AdminUsers api={api} user={user} />
+          ) : page === "video-library" && user.role === "admin" ? (
+            <AdminVideoLibrary api={api}/>
+          ) : page === "insights" && user.role === "admin" ? (
+            <AdminInsights api={api}/>
           ) : page === "notifications" ? (
             <Notifications
               api={api}
@@ -926,7 +941,7 @@ function App() {
           )
             return;
         }
-        if (active) setState(stored);
+        if (active && (new URLSearchParams(window.location.search).get("role")!=="admin" || stored.session.user.role==="admin")) setState(stored);
       })
       .catch((e) => setError(errorText(e)))
       .finally(() => {

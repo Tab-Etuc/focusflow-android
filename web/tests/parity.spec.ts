@@ -1,0 +1,34 @@
+import { test, expect } from "@playwright/test";
+const password = process.env.FOCUSFLOW_UI_PASSWORD;
+test.skip(!password, "Use scripts.run_web_smoke for isolated live backend");
+test("teacher course analytics, FAQ and resource management", async ({ page }) => {
+  await page.goto("/app/");
+  await page.getByRole("button", {name:"教師",exact:true}).click();
+  await page.getByLabel("Email",{exact:true}).fill("teacher@example.test");
+  await page.getByLabel("密碼",{exact:true}).fill(password!);
+  await page.getByRole("button",{name:"登入",exact:true}).click();
+  await page.getByRole("button",{name:"課程管理",exact:true}).first().click();
+  await page.getByRole("button",{name:/Synthetic SQL/}).click();
+  await page.getByRole("button",{name:/學習分析|學習統計/}).click();
+  await expect(page.getByRole("heading",{name:"課程學習統計"})).toBeVisible();
+  await page.getByLabel("資源名稱").fill("JOIN 公開教材");
+  await page.getByLabel("公開 HTTPS 網址").fill("https://example.org/sql");
+  await page.getByLabel("關鍵字（逗號分隔）").fill("JOIN,SQL");
+  await page.getByRole("button",{name:"新增資源",exact:true}).click();
+  await expect(page.getByRole("link",{name:"JOIN 公開教材"})).toBeVisible();
+  await page.getByRole("button",{name:"移除",exact:true}).click();
+  await expect(page.getByRole("link",{name:"JOIN 公開教材"})).toHaveCount(0);
+});
+test("admin separate entry and integration states", async ({page})=>{
+  await page.goto("/admin");
+  await page.getByLabel("Email",{exact:true}).fill("admin@example.test");
+  await page.getByLabel("密碼",{exact:true}).fill(password!);
+  await page.getByRole("button",{name:"登入",exact:true}).click();
+  await page.getByRole("button",{name:"使用統計",exact:true}).first().click();
+  await expect(page.getByRole("heading",{name:"使用統計與整合設定"})).toBeVisible();
+  await expect(page.getByText("API 尚未配置",{exact:true}).first()).toBeVisible();
+  await expect(page.getByRole("heading",{name:"YouTube 任務及異常復原"})).toBeVisible();
+  await page.getByRole("button",{name:"全站影片",exact:true}).first().click();
+  await expect(page.getByRole("heading",{name:"全站影片管理"})).toBeVisible();
+  await expect(page.getByText("JOIN lesson",{exact:true})).toBeVisible();
+});

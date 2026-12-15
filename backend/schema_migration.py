@@ -55,7 +55,25 @@ def initialize_schema(conn, schema):
                 "youtube_id": "NULL",
                 "playable": "CASE WHEN status='published' THEN 1 ELSE 0 END",
                 "checked_at": "0",
+                "archived_at": "NULL",
+                "archive_reason": "NULL",
+                "production_mode": "'synthetic'",
             })
+        messages = _columns(conn, "messages")
+        if messages and "source" not in messages:
+            conn.execute("ALTER TABLE messages ADD COLUMN source TEXT NOT NULL DEFAULT 'web' CHECK(source IN ('web','line'))")
+        faq = _columns(conn, "faq_cache")
+        if faq and "hit_count" not in faq:
+            conn.execute("ALTER TABLE faq_cache ADD COLUMN hit_count INTEGER NOT NULL DEFAULT 0")
+        shorts = _columns(conn, "short_assets")
+        if shorts and "archived_at" not in shorts:
+            conn.execute("ALTER TABLE short_assets ADD COLUMN archived_at INTEGER")
+            conn.execute("ALTER TABLE short_assets ADD COLUMN archive_reason TEXT")
+        if shorts and "production_mode" not in shorts:
+            conn.execute("ALTER TABLE short_assets ADD COLUMN production_mode TEXT NOT NULL DEFAULT 'synthetic' CHECK(production_mode IN ('synthetic','recut'))")
+        renders = _columns(conn,"short_render_jobs")
+        if renders and "render_mode" not in renders:
+            conn.execute("ALTER TABLE short_render_jobs ADD COLUMN render_mode TEXT NOT NULL DEFAULT 'synthetic' CHECK(render_mode IN ('synthetic','recut'))")
         _apply_schema(conn, schema)
         if conn.execute("PRAGMA foreign_key_check").fetchone():
             raise RuntimeError("FocusFlow schema upgrade failed foreign-key validation")

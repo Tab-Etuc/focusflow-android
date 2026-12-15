@@ -132,12 +132,15 @@ def finish_job(db, job, spans, duration_ms, ai):
         if not current or current["status"]!="processing" or current["attempt"]!=job["attempt"]:
             return False
         conn.execute("DELETE FROM segments WHERE video_id=?", (job["id"],))
+        conn.execute("DELETE FROM multimodal_jobs WHERE video_id=?",(job["id"],))
         conn.executemany(
             "INSERT INTO segments(video_id,start_ms,end_ms,text,terms,vector,model,dimension) VALUES(?,?,?,?,?,?,?,?)",
             [(job["id"],span.start_ms,min(span.end_ms,duration_ms),span.text,terms(span.text),
               vector.astype("<f4").tobytes(),ai.settings.embedding_model,len(vector))
              for span,vector in zip(chunks,vectors,strict=True)],
         )
+        from backend.hierarchy import build_parents
+        build_parents(conn,job["id"])
         conn.execute("UPDATE videos SET status='completed',error=NULL,duration_ms=?,updated_at=? WHERE id=?",
                      (duration_ms,now,job["id"]))
         conn.execute("UPDATE courses SET revision=revision+1,updated_at=? WHERE id IN (SELECT course_id FROM course_videos WHERE video_id=?)",

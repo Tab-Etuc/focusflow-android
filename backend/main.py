@@ -38,6 +38,12 @@ from backend.lab import router as lab_router
 from backend.study import router as study_router
 from backend.voice import router as voice_router
 from backend.reverse_classroom import router as reverse_router
+from backend.feature_parity import router as feature_router
+from backend.short_lifecycle import router as short_lifecycle_router
+from backend.line_login import LineLogin,router as line_login_router
+from backend.short_studio import router as studio_router
+from backend.media_consent import router as consent_router
+from backend.multimodal import MultimodalProvider,router as multimodal_router
 
 
 def create_app(settings: Settings | None = None):
@@ -47,8 +53,10 @@ def create_app(settings: Settings | None = None):
         app.state.db = Database(app.state.settings.data_dir)
         app.state.mailer = Mailer.from_env()
         app.state.line = LineClient.from_env()
+        app.state.line_login = LineLogin.from_env()
+        app.state.multimodal = MultimodalProvider.from_env()
         app.state.youtube = YouTube.from_env()
-        provider = AI(app.state.settings)
+        provider = AI(app.state.settings, usage_db=app.state.db)
         app.state.ai = provider
         app.state.answer_tasks = set()
         try:
@@ -76,6 +84,7 @@ def create_app(settings: Settings | None = None):
     app.include_router(admin_router)
     app.include_router(reports_router)
     app.include_router(line_router)
+    app.include_router(line_login_router)
     app.include_router(short_scripts_router)
     app.include_router(short_assets_router)
     app.include_router(short_render_router)
@@ -89,6 +98,11 @@ def create_app(settings: Settings | None = None):
     app.include_router(study_router)
     app.include_router(voice_router)
     app.include_router(reverse_router)
+    app.include_router(feature_router)
+    app.include_router(short_lifecycle_router)
+    app.include_router(studio_router)
+    app.include_router(consent_router)
+    app.include_router(multimodal_router)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, error):

@@ -292,7 +292,7 @@ def batch_detail(course_id: int, batch_id: int, request: Request, user=Depends(r
 
 def require_video(conn, user, course_id, video_id, *, manage=False):
     require_course(conn, user, course_id, manage=manage)
-    row = conn.execute("SELECT v.* FROM videos v JOIN course_videos cv ON cv.video_id=v.id WHERE cv.course_id=? AND v.id=?",
+    row = conn.execute("SELECT v.*,ly.youtube_id AS playback_youtube_id FROM videos v JOIN course_videos cv ON cv.video_id=v.id LEFT JOIN lecture_youtube ly ON ly.video_id=v.id AND ly.status='uploaded' WHERE cv.course_id=? AND v.id=?",
                        (course_id, video_id)).fetchone()
     if not row or (user["role"] == "student" and row["status"] != "completed"):
         raise HTTPException(404, {"code": "video_not_found"})
@@ -300,7 +300,8 @@ def require_video(conn, user, course_id, video_id, *, manage=False):
 
 
 def public_video(row):
-    return {key: row[key] for key in ("id","title","source_kind","youtube_id","status","attempt","error","duration_ms","created_at")}
+    return {**{key: row[key] for key in ("id","title","source_kind","youtube_id","status","attempt","error","duration_ms","created_at")},
+            "playback_youtube_id": row["playback_youtube_id"] if "playback_youtube_id" in row.keys() else None}
 
 
 @router.get("/videos")
@@ -308,7 +309,8 @@ def list_videos(course_id: int, request: Request, user=Depends(get_user), after:
     with request.app.state.db.connect() as conn:
         require_course(conn, user, course_id)
         rows = conn.execute(
-            "SELECT v.* FROM videos v JOIN course_videos cv ON cv.video_id=v.id "
+            "SELECT v.*,ly.youtube_id AS playback_youtube_id FROM videos v JOIN course_videos cv ON cv.video_id=v.id "
+            "LEFT JOIN lecture_youtube ly ON ly.video_id=v.id AND ly.status='uploaded' "
             "WHERE cv.course_id=? AND v.id>? AND (?!='student' OR v.status='completed') ORDER BY v.id LIMIT ?",
             (course_id, after, user["role"], limit+1),
         ).fetchall()

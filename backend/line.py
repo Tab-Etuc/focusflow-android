@@ -27,11 +27,12 @@ class LineClient:
     signing_key: str=field(repr=False)
     credential: str=field(repr=False)
     bot_id: str=""
+    bound_menu_id: str=""
 
     @classmethod
     def from_env(cls):
         env = external_env()
-        return cls(env.get("LINE_CHANNEL_SECRET") or "",env.get("LINE_CHANNEL_ACCESS_TOKEN") or "",env.get("LINE_BOT_ID") or "")
+        return cls(env.get("LINE_CHANNEL_SECRET") or "",env.get("LINE_CHANNEL_ACCESS_TOKEN") or "",env.get("LINE_BOT_ID") or "",env.get("LINE_BOUND_RICH_MENU_ID") or "")
 
     @property
     def configured(self):
@@ -40,6 +41,19 @@ class LineClient:
     def verify(self,body,signature):
         expected=base64.b64encode(hmac.new(self.signing_key.encode(),body,hashlib.sha256).digest()).decode()
         return bool(self.signing_key) and hmac.compare_digest(expected.encode("ascii"),signature.encode("utf-8"))
+
+    def set_rich_menu(self,line_id,bound):
+        if not self.configured or not self.bound_menu_id:
+            raise ProviderError("line_rich_menu_not_configured")
+        url="https://api.line.me/v2/bot/user/"+quote(line_id,safe="")+"/richmenu"
+        try:
+            with httpx.Client(timeout=10,follow_redirects=False) as client:
+                response=client.request("POST" if bound else "DELETE",url+("/"+quote(self.bound_menu_id,safe="") if bound else ""),headers={"Authorization":"Bearer "+self.credential})
+                if not bound and response.status_code==404:
+                    return
+                response.raise_for_status()
+        except httpx.HTTPError:
+            raise ProviderError("line_rich_menu_failed") from None
 
     def reply(self,reply_id,messages):
         try:
@@ -93,7 +107,8 @@ def binding(request: Request,user=Depends(require_role("student"))):
         row=conn.execute("SELECT course_id,linked_at FROM line_bindings WHERE user_id=?",(user["id"],)).fetchone()
         demo=bool(conn.execute("SELECT 1 FROM demo_student WHERE user_id=?",(user["id"],)).fetchone())
     return {"linked":bool(row),"course_id":row["course_id"] if row else None,
-            "configured":request.app.state.line.configured,"demo":demo}
+            "configured":request.app.state.line.configured,"demo":demo,"login_configured":request.app.state.line_login.configured,
+            "rich_menu_configured":bool(request.app.state.line.configured and getattr(request.app.state.line,"bound_menu_id",""))}
 
 
 @router.delete("/line/binding",status_code=204)
@@ -173,7 +188,7 @@ def handle_text(state,line_id,text,event_id):
             return text_message("課程權限已變更，請重新選擇課程。")
     try:
         question=Question(question=text,request_id="line-"+event_id)
-        result=ask_question(state.db,state.settings,state.ai,actor,course_id,conversation_id,question)
+        result=ask_question(state.db,state.settings,state.ai,actor,course_id,conversation_id,question,source="line")
     except ValidationError:
         return text_message("問題請填寫 1 至 50 個字。")
     except HTTPException as error:
@@ -289,3 +304,23 @@ async def webhook(request: Request,signature: str=Header(default="",alias="X-Lin
     if not ok:
         raise HTTPException(503,{"code":"line_reply_failed"})
     return {"ok":True}
+
+
+def process_rich_menus(db,line):
+    """Apply one queued binding/menu change; a generation protects newer bindings."""
+    if not line.configured or not line.bound_menu_id:
+        return False
+    now=int(time.time())
+    with db.transaction() as conn:
+        job=conn.execute("SELECT * FROM line_menu_jobs WHERE next_attempt<=? ORDER BY next_attempt,line_id LIMIT 1",(now,)).fetchone()
+        if not job:
+            return False
+        bound=bool(conn.execute("SELECT 1 FROM line_bindings WHERE line_id=?",(job["line_id"],)).fetchone())
+        conn.execute("UPDATE line_menu_jobs SET next_attempt=? WHERE line_id=? AND generation=?",(now+120,job["line_id"],job["generation"]))
+    try:
+        line.set_rich_menu(job["line_id"],bound)
+    except ProviderError:
+        return True
+    with db.transaction() as conn:
+        conn.execute("DELETE FROM line_menu_jobs WHERE line_id=? AND generation=?",(job["line_id"],job["generation"]))
+    return True

@@ -46,6 +46,6 @@ def set_consent(course_id:int,body:Consent,request:Request,user=Depends(require_
             conn.execute("""INSERT OR IGNORE INTO youtube_cleanup(youtube_id)
                 SELECT youtube_id FROM short_assets WHERE course_id=? AND production_mode='recut' AND youtube_id IS NOT NULL""",(course_id,))
             conn.execute("""UPDATE short_assets SET archived_at=?,archive_reason='授權已撤回',playable=0,
-                review_version=review_version+1,updated_at=? WHERE course_id=? AND production_mode='recut' AND archived_at IS NULL""",(now,now,course_id))
+                review_version=review_version+1,updated_at=? WHERE course_id=? AND production_mode='recut' AND (archived_at IS NULL OR status='uploading')""",(now,now,course_id))
         record(conn,user,f"media_consent_{'granted' if body.granted else 'withdrawn'}:{course_id}")
     return {"terms_version":TERMS_VERSION,"granted":body.granted}

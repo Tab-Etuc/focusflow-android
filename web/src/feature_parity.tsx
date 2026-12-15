@@ -125,6 +125,7 @@ export function MultimodalIndex({api,path}:{api:Api;path:string}) {
     {status.data?.error&&<p className="muted">{status.data.error}</p>}
     <label className="check"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>同意將授權教材的取樣影像與音訊送至外部 Embedding API</label>
     <button className="secondary" disabled={!consent||!status.data?.configured||action.busy||["pending","running"].includes(status.data?.status||"")} onClick={()=>void action.run(async()=>{await api.json(path+"/multimodal","POST",{consent:true});status.reload();},"已排入索引工作")}>建立多模態索引</button>
+    {status.data&&(status.data.status!=="not_indexed"||status.data.vectors>0)&&<button className="secondary" disabled={action.busy} onClick={()=>{if(window.confirm("取消索引工作並刪除本機多模態索引？"))void action.run(async()=>{await api.json(path+"/multimodal","DELETE");setConsent(false);status.reload();},"已移除多模態索引")}}>取消並移除索引</button>}
     <button className="link" onClick={status.reload}>更新狀態</button><Feedback {...action}/>
   </div></details>;
 }

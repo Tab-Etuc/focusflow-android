@@ -162,6 +162,7 @@ CREATE TABLE IF NOT EXISTS multimodal_jobs (
     course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
     actor_id INTEGER NOT NULL REFERENCES users(id),
     revision INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN ('pending','running','completed','failed')),
+    claim_token TEXT,
     error TEXT,updated_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS multimodal_vectors (
@@ -336,6 +337,7 @@ CREATE TABLE IF NOT EXISTS line_login_states (
     course_id INTEGER REFERENCES courses(id) ON DELETE CASCADE,
     nonce TEXT NOT NULL, verifier TEXT NOT NULL,
     replace_existing INTEGER NOT NULL CHECK(replace_existing IN (0,1)),
+    claimed INTEGER NOT NULL DEFAULT 0 CHECK(claimed IN (0,1)),
     expires INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS line_login_expiry ON line_login_states(expires);

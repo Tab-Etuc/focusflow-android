@@ -695,7 +695,7 @@ function AssetPanel({
           </button>
         </>
       )}
-      {["published","archived"].includes(asset.status)&&<button className="secondary" disabled={action.busy} onClick={()=>{const unpublish=asset.status==="published";if(window.confirm(unpublish?"下架後學生將無法觀看此成品，確定下架？":"重新發布此短影音？"))void action.run(async()=>{await api.json(path+(unpublish?"/unpublish":"/republish"),"POST",{version:asset.review_version});setPreview(false);reload();},unpublish?"已下架":"已重新發布")}}>{asset.status==="published"?"下架短影音":"重新發布"}</button>}
+      {(asset.status==="published"||asset.can_republish)&&<button className="secondary" disabled={action.busy} onClick={()=>{const unpublish=asset.status==="published";if(window.confirm(unpublish?"下架後學生將無法觀看此成品，確定下架？":"重新發布此短影音？"))void action.run(async()=>{await api.json(path+(unpublish?"/unpublish":"/republish"),"POST",{version:asset.review_version});setPreview(false);reload();},unpublish?"已下架":"已重新發布")}}>{asset.status==="published"?"下架短影音":"重新發布"}</button>}
       <Feedback {...action} />
     </div>
   );

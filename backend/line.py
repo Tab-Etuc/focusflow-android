@@ -92,6 +92,7 @@ def binding_code(body: BindCode,request: Request,user=Depends(require_role("stud
             raise HTTPException(403,{"code":"demo_line_binding_disabled"})
         if body.course_id is not None:
             require_course(conn,user,body.course_id)
+        conn.execute("DELETE FROM line_login_states WHERE user_id=?",(user["id"],))
         conn.execute("INSERT INTO line_bind_codes(user_id,digest,course_id,expires) VALUES(?,?,?,?) "
                      "ON CONFLICT(user_id) DO UPDATE SET digest=excluded.digest,course_id=excluded.course_id,expires=excluded.expires",
                      (user["id"],digest(code),body.course_id,expires))
@@ -116,6 +117,7 @@ def unbind(request: Request,user=Depends(require_role("student"))):
     with request.app.state.db.transaction() as conn:
         conn.execute("DELETE FROM line_bindings WHERE user_id=?",(user["id"],))
         conn.execute("DELETE FROM line_bind_codes WHERE user_id=?",(user["id"],))
+        conn.execute("DELETE FROM line_login_states WHERE user_id=?",(user["id"],))
     return Response(status_code=204)
 
 
@@ -145,6 +147,7 @@ def _bind(db,line_id,code):
             except HTTPException:
                 conversation_id=None
         conn.execute("DELETE FROM line_bind_codes WHERE user_id=?",(actor["id"],))
+        conn.execute("DELETE FROM line_login_states WHERE user_id=?",(actor["id"],))
         conn.execute("DELETE FROM line_bindings WHERE line_id=? OR user_id=?",(line_id,actor["id"]))
         conn.execute("INSERT INTO line_bindings(line_id,user_id,course_id,conversation_id,linked_at) VALUES(?,?,?,?,?)",
                      (line_id,actor["id"],course_id if conversation_id else None,conversation_id,now))
@@ -323,4 +326,8 @@ def process_rich_menus(db,line):
         return True
     with db.transaction() as conn:
         conn.execute("DELETE FROM line_menu_jobs WHERE line_id=? AND generation=?",(job["line_id"],job["generation"]))
+        desired=bool(conn.execute("SELECT 1 FROM line_bindings WHERE line_id=?",(job["line_id"],)).fetchone())
+        if desired!=bound:
+            conn.execute("""INSERT INTO line_menu_jobs(line_id) VALUES(?) ON CONFLICT(line_id)
+                DO UPDATE SET generation=generation+1,next_attempt=0""",(job["line_id"],))
     return True

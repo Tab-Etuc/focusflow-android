@@ -103,12 +103,12 @@ def start(body:Start,request:Request,user=Depends(require_role("student")),
         if body.course_id is not None:
             require_course(conn,actor,body.course_id)
         conn.execute("DELETE FROM line_login_states WHERE expires<=? OR user_id=?",(now,actor["id"]))
+        conn.execute("DELETE FROM line_bind_codes WHERE user_id=?",(actor["id"],))
         conn.execute("INSERT INTO line_login_states(state_hash,user_id,session_hash,course_id,nonce,verifier,replace_existing,expires) VALUES(?,?,?,?,?,?,?,?)",
                      (_digest(raw),actor["id"],_digest(auth.credentials),body.course_id,nonce,verifier,int(body.replace_existing),now+600))
     params={"response_type":"code","client_id":service.channel_id,"redirect_uri":service.redirect_uri,
             "state":raw,"scope":"openid","nonce":nonce,"code_challenge":challenge,"code_challenge_method":"S256"}
     return {"url":"https://access.line.me/oauth2/v2.1/authorize?"+urlencode(params),"expires_at":now+600}
-
 
 @router.post("/complete")
 def complete(body:Complete,request:Request,user=Depends(require_role("student")),
@@ -117,29 +117,39 @@ def complete(body:Complete,request:Request,user=Depends(require_role("student"))
     if not state.line_login.configured:
         raise HTTPException(503,{"code":"line_login_not_configured"})
     session_hash=_digest(auth.credentials)
+    state_hash=_digest(body.state)
     now=int(time.time())
     with state.db.transaction() as conn:
         actor=eligible(conn,user)
-        row=conn.execute("SELECT * FROM line_login_states WHERE state_hash=? AND user_id=? AND session_hash=? AND expires>?",
-                         (_digest(body.state),actor["id"],session_hash,now)).fetchone()
+        row=conn.execute("""UPDATE line_login_states SET claimed=1
+            WHERE state_hash=? AND user_id=? AND session_hash=? AND expires>? AND claimed=0
+            RETURNING *""",(state_hash,actor["id"],session_hash,now)).fetchone()
         if not row:
             raise HTTPException(400,{"code":"line_login_state_invalid"})
-        conn.execute("DELETE FROM line_login_states WHERE state_hash=?",(row["state_hash"],))
-    line_id=state.line_login.exchange(body.code,row["verifier"],row["nonce"])
-    with state.db.transaction() as conn:
-        actor=eligible(conn,user)
-        if not conn.execute("SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires>?",(session_hash,actor["id"],int(time.time()))).fetchone():
-            raise HTTPException(401,{"code":"session_invalid"})
-        conflict=conn.execute("SELECT 1 FROM line_bindings WHERE (line_id=? AND user_id!=?) OR (user_id=? AND line_id!=?)",
-                              (line_id,actor["id"],actor["id"],line_id)).fetchone()
-        if conflict and not row["replace_existing"]:
-            raise HTTPException(409,{"code":"line_binding_confirmation_required"})
-        conversation_id=None
-        if row["course_id"] is not None:
-            conversation_id=_select_course(conn,actor,row["course_id"])
-        conn.execute("DELETE FROM line_bindings WHERE line_id=? OR user_id=?",(line_id,actor["id"]))
-        conn.execute("DELETE FROM line_bind_codes WHERE user_id=?",(actor["id"],))
-        conn.execute("INSERT INTO line_bindings(line_id,user_id,course_id,conversation_id,linked_at) VALUES(?,?,?,?,?)",
-                     (line_id,actor["id"],row["course_id"] if conversation_id else None,conversation_id,int(time.time())))
-        record(conn,actor,"line_login_bound")
-    return {"linked":True,"course_id":row["course_id"] if conversation_id else None}
+    try:
+        line_id=state.line_login.exchange(body.code,row["verifier"],row["nonce"])
+        with state.db.transaction() as conn:
+            actor=eligible(conn,user)
+            now=int(time.time())
+            if not conn.execute("SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires>?",(session_hash,actor["id"],now)).fetchone():
+                raise HTTPException(401,{"code":"session_invalid"})
+            # Unbind, a new login flow, or a new bind code cancels an in-flight exchange.
+            if not conn.execute("SELECT 1 FROM line_login_states WHERE state_hash=? AND claimed=1 AND expires>?",(state_hash,now)).fetchone():
+                raise HTTPException(400,{"code":"line_login_state_invalid"})
+            conflict=conn.execute("SELECT 1 FROM line_bindings WHERE (line_id=? AND user_id!=?) OR (user_id=? AND line_id!=?)",
+                                  (line_id,actor["id"],actor["id"],line_id)).fetchone()
+            if conflict and not row["replace_existing"]:
+                raise HTTPException(409,{"code":"line_binding_confirmation_required"})
+            conversation_id=None
+            if row["course_id"] is not None:
+                conversation_id=_select_course(conn,actor,row["course_id"])
+            conn.execute("DELETE FROM line_bindings WHERE line_id=? OR user_id=?",(line_id,actor["id"]))
+            conn.execute("DELETE FROM line_bind_codes WHERE user_id=?",(actor["id"],))
+            conn.execute("INSERT INTO line_bindings(line_id,user_id,course_id,conversation_id,linked_at) VALUES(?,?,?,?,?)",
+                         (line_id,actor["id"],row["course_id"] if conversation_id else None,conversation_id,now))
+            record(conn,actor,"line_login_bound")
+            conn.execute("DELETE FROM line_login_states WHERE state_hash=?",(state_hash,))
+        return {"linked":True,"course_id":row["course_id"] if conversation_id else None}
+    finally:
+        with state.db.transaction() as conn:
+            conn.execute("DELETE FROM line_login_states WHERE state_hash=?",(state_hash,))

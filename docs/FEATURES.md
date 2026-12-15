@@ -79,7 +79,7 @@ SMTP：啟用 TLS 郵件服務，登入頁「忘記密碼」會產生 6 位驗�
 所有金鑰保持空值或未設定；使用私有環境檔，更新後重啟 API 與 Worker。管理後台僅顯示配置狀態與連線檢查，不提供透過網頁寫入正式金鑰。
 
 - LINE Login：LINE_LOGIN_CHANNEL_ID、LINE_LOGIN_CHANNEL_SECRET、LINE_LOGIN_REDIRECT_URI（公開 HTTPS 網址加上 /app/?line_callback=1）。LINE Login 與 Messaging channel 應屬於相同 provider。Web 可進行 OAuth；Android 保留原一次性綁定碼。LINE_BOUND_RICH_MENU_ID 可填入已建立的 Rich Menu ID。
-- 多模態：GEMINI_MULTIMODAL_API_KEY、GEMINI_MULTIMODAL_MODEL。未配置時停用索引及搜尋，明確呈現「API 尚未配置」。由教師同意後，每部影片至多取樣 12 個片段，每個片段最多 15 秒；影像與音訊搜尋結果獨立顯示，不冒充文字問答證據。
+- 多模態：GEMINI_MULTIMODAL_API_KEY、GEMINI_MULTIMODAL_MODEL。未配置時停用索引及搜尋，明確呈現「API 尚未配置」。由教師同意後，每部影片至多取樣 12 個片段，每個片段最多 15 秒；影像與音訊搜尋結果獨立顯示，不冒充文字問答證據。教師可取消並移除本機索引；已送交外部服務的資料須依該服務的資料處理政策管理。
 - 選用費率：FOCUSFLOW_LLM_INPUT_USD_PER_MILLION、FOCUSFLOW_LLM_OUTPUT_USD_PER_MILLION、FOCUSFLOW_EMBEDDING_INPUT_USD_PER_MILLION。僅依模型服務實際回傳的用量估算；沒有費率或用量資料時顯示未設定，非帳單金額。
 - 階層檢索：FOCUSFLOW_HIERARCHICAL_RETRIEVAL 預設 1，使用相鄰三個葉片段向量的正規化平均作為 Parent，與既有文字檢索融合，引用仍為實際葉片段。
 - YouTube 不確定上傳狀態保留待人工確認；管理端可以檢查已有 ID、重排隱私清理，避免因盲目重傳而產生重複影片。

@@ -31,6 +31,8 @@ export function Media({
     [src, setSrc] = useState(""),
     [error, setError] = useState("");
   const [failedYoutube,setFailedYoutube]=useState<string>();
+  const fallbackPosition=useRef<number|undefined>(undefined);
+  const lastPosition=useRef(seek?.seconds??0);
   const activeYoutube=youtube && youtube!==failedYoutube && /^[A-Za-z0-9_-]{11}$/.test(youtube) ? youtube : null;
   const [loading, setLoading] = useState(!activeYoutube);
   const pendingPosition = useRef<{ seconds: number; resume: boolean } | null>(null);
@@ -45,7 +47,7 @@ export function Media({
     let timer: ReturnType<typeof setTimeout> | undefined;
     let currentUrl = "";
     let retryCount = 0;
-    pendingPosition.current = null;
+    pendingPosition.current = fallbackPosition.current==null ? null : {seconds:fallbackPosition.current,resume:false};
     const refresh = async () => {
       try {
         const grant = await api.media(path, controller.signal);
@@ -91,16 +93,20 @@ export function Media({
     return () => {
       controller.abort();
       clearTimeout(timer);
+      flush();
     };
   }, [api, path, activeYoutube]);
   useEffect(() => {
+    if(activeYoutube&&seek){lastPosition.current=seek.seconds;return;}
     const element = video.current;
     if (!element || !seek) return;
+    const seconds=fallbackPosition.current??seek.seconds;
+    fallbackPosition.current=undefined;
     if (element.readyState && !pendingPosition.current) {
-      element.currentTime = seek.seconds;
+      element.currentTime = seconds;
     } else {
       pendingPosition.current = {
-        seconds: seek.seconds,
+        seconds,
         resume: pendingPosition.current?.resume ?? !element.paused,
       };
     }
@@ -110,6 +116,7 @@ export function Media({
     const pending = pendingPosition.current;
     if (!element || !pending) return;
     pendingPosition.current = null;
+    fallbackPosition.current=undefined;
     element.currentTime = Math.min(pending.seconds, element.duration || pending.seconds);
     if (pending.resume) void element.play().catch(() => {});
   }
@@ -151,8 +158,8 @@ export function Media({
     }
   }
   if (activeYoutube)
-    return <YouTubeMedia id={activeYoutube} seek={seek} onTime={onTime} onProgress={onProgress} vertical={vertical}
-      onUnavailable={fallbackLocal?()=>setFailedYoutube(activeYoutube):undefined}/>;
+    return <YouTubeMedia key={activeYoutube} id={activeYoutube} seek={seek} onTime={seconds=>{lastPosition.current=seconds;onTime?.(seconds)}} onProgress={onProgress} vertical={vertical}
+      onUnavailable={fallbackLocal?()=>{fallbackPosition.current=lastPosition.current;setFailedYoutube(activeYoutube)}:undefined}/>;
   return (
     <>
       <Feedback busy={loading} error={error} />

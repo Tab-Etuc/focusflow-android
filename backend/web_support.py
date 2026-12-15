@@ -90,6 +90,6 @@ def web_app(asset: str):
     target = (DIST / (asset or "index.html")).resolve()
     if not target.is_relative_to(DIST.resolve()) or not target.is_file():
         raise HTTPException(404, {"code": "web_client_not_built"})
-    headers = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+    headers = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin",
                "Cache-Control": "no-cache", "X-Frame-Options": "DENY"}
     return FileResponse(target, media_type=mimetypes.guess_type(target.name)[0], headers=headers)

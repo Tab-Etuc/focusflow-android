@@ -145,6 +145,9 @@ def edit_scene(course_id:int,identifier:int,scene_index:int,body:SceneEdit,reque
                 raise HTTPException(503,{"code":"scene_rewrite_failed"}) from None
     try:
         content=Script.model_validate(content).model_dump()
+        allowed={item["id"] for item in evidence}
+        if any(not scene["narration"].strip() or not scene["visual"].strip() or not set(scene["cited_ids"])<=allowed for scene in content["scenes"]):
+            raise HTTPException(422,{"code":"invalid_script"})
         if not grounded(state.ai,content,evidence):
             raise HTTPException(422,{"code":"script_grounding_failed"})
     except ValidationError:
@@ -165,6 +168,7 @@ class FlowCheck(BaseModel):
 
 @router.post("/short-scripts/{identifier}/flow-check")
 def flow_check(course_id:int,identifier:int,body:FlowCheck,request:Request,user=Depends(require_role(*MANAGERS))):
+    enabled()
     state=request.app.state
     with state.db.snapshot() as conn:
         _,frozen=draft(conn,user,course_id,identifier,body.version)

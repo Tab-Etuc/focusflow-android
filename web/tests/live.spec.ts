@@ -159,8 +159,14 @@ test("student encrypted offline media, notes, restored session, LINE and reports
     timeout: 30000,
   });
   await page.getByRole("button", { name: "LINE 助教", exact: true }).click();
-  await page.getByRole("button", { name: "產生一次性綁定碼" }).click();
-  await expect(page.getByText(/^綁定 [A-Za-z0-9_-]+$/)).toBeVisible();
+  const binding = page.getByRole("button", { name: "產生一次性綁定碼" });
+  await expect(page.getByText("尚未綁定", {exact:true})).toBeVisible();
+  if (await binding.isEnabled()) {
+    await binding.click();
+    await expect(page.getByText(/^綁定 [A-Za-z0-9_-]+$/)).toBeVisible();
+  } else {
+    await expect(page.getByText("LINE 助教已內建，服務憑證尚未設定。網頁課程問答仍可使用。")).toBeVisible();
+  }
   await page.getByRole("button", { name: "問題回報", exact: true }).click();
   await page.getByLabel("類別", { exact: true }).fill("跨平台驗收");
   await page.getByLabel("問題描述").fill("合成測試回報");

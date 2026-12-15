@@ -58,19 +58,23 @@ export function YouTubeMedia({id,seek,onTime,onProgress,vertical,onUnavailable}:
     const mount=document.createElement("div");
     wrapper.replaceChildren(mount);
     setError("");setReady(false);
-    let timer:number|undefined;
+    let timer:number|undefined, readyTimer:number|undefined, failed=false;
     function unavailable(message:string){
-      if(!live)return;
+      if(!live||failed)return;
+      failed=true;
+      clearTimeout(readyTimer);clearInterval(timer);
       flush();setError(message);setReady(false);callbacks.current.onUnavailable?.();
     }
     void loadPlayer().then(YT=>{
       if(!live)return;
+      readyTimer=window.setTimeout(()=>unavailable("YouTube 播放器初始化逾時"),15000);
       instance=new YT.Player(mount,{
         videoId:id,host:"https://www.youtube-nocookie.com",
         playerVars:{playsinline:1,enablejsapi:1,origin:window.location.origin,rel:0},
         events:{
           onReady:event=>{
-            if(!live)return;
+            if(!live||failed)return;
+            clearTimeout(readyTimer);
             player.current=event.target;
             if(pending.current)event.target.seekTo(pending.current.seconds,true);
             setReady(true);
@@ -79,9 +83,10 @@ export function YouTubeMedia({id,seek,onTime,onProgress,vertical,onUnavailable}:
           onStateChange:event=>{if(event.data!==1)flush();}
         }
       });
+      if(failed)return;
       timer=window.setInterval(()=>{
         const target=player.current;
-        if(!live||!target)return;
+        if(!live||failed||!target)return;
         try {
           const t=target.getCurrentTime(),now=performance.now();
           if(!Number.isFinite(t)||t<0)return;
@@ -97,7 +102,7 @@ export function YouTubeMedia({id,seek,onTime,onProgress,vertical,onUnavailable}:
       },500);
     }).catch(e=>unavailable(e instanceof Error?e.message:"YouTube 播放 API 尚未配置"));
     return ()=>{
-      live=false;clearInterval(timer);flush();player.current=undefined;
+      live=false;clearTimeout(readyTimer);clearInterval(timer);flush();player.current=undefined;
       try{instance?.destroy()}catch{}
       wrapper.replaceChildren();
     };

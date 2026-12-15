@@ -42,7 +42,8 @@ def find_asset(conn,course_id,asset_id):
 
 
 def public_asset(row):
-    return {**dict(row),"status":"archived" if row["archived_at"] is not None else row["status"]}
+    return {**dict(row),"status":"archived" if row["archived_at"] is not None else row["status"],
+            "can_republish":row["status"]=="published" and row["published_at"] is not None and row["archived_at"] is not None}
 
 
 def current_script(conn,course_id,script_id,version,revision):
@@ -124,9 +125,14 @@ def upload_asset(course_id:int,asset_id:int,request:Request,user=Depends(require
         # Persist provider result even if the course was concurrently removed.
         changed=conn.execute("UPDATE short_assets SET status=?,youtube_id=?,error=?,updated_at=? WHERE id=? AND status='uploading' AND archived_at IS NULL",
                              (status,identifier,error,int(time.time()),asset_id)).rowcount
-        if not changed and identifier:
-            conn.execute("INSERT OR IGNORE INTO youtube_cleanup(youtube_id) VALUES(?)",(identifier,))
-        return dict(find_asset(conn,course_id,asset_id)) if changed else {"status":"removed"}
+        if not changed:
+            if identifier:
+                conn.execute("INSERT OR IGNORE INTO youtube_cleanup(youtube_id) VALUES(?)",(identifier,))
+            # Withdrawal during upload must never turn an unreviewed asset into a published one.
+            conn.execute("UPDATE short_assets SET status=?,youtube_id=?,error=?,updated_at=? WHERE id=? AND status='uploading' AND archived_at IS NOT NULL AND published_at IS NULL",
+                         (status,identifier,error,int(time.time()),asset_id))
+        current=conn.execute("SELECT * FROM short_assets WHERE id=? AND course_id=?",(asset_id,course_id)).fetchone()
+        return public_asset(current) if current else {"status":"removed"}
 
 
 @router.post("/courses/{course_id}/short-assets/{asset_id}/prepare-local")
@@ -275,8 +281,8 @@ def maintain_youtube(db,youtube):
     with db.transaction() as conn:
         conn.execute("UPDATE lecture_youtube SET status='upload_unknown',error='youtube_upload_unknown',updated_at=? WHERE status='uploading' AND updated_at<?",(int(time.time()),int(time.time())-1800))
         conn.execute("INSERT OR IGNORE INTO youtube_cleanup(youtube_id) SELECT youtube_id FROM short_assets WHERE status='uploading' AND archived_at IS NOT NULL AND youtube_id IS NOT NULL AND updated_at<?",(int(time.time())-1800,))
-        conn.execute("UPDATE short_assets SET status='published',playable=0,error='youtube_privacy_pending',updated_at=? WHERE status='uploading' AND archived_at IS NOT NULL AND updated_at<?",(int(time.time()),int(time.time())-1800))
-        conn.execute("UPDATE short_assets SET status='upload_unknown',error='youtube_upload_unknown',updated_at=? WHERE status='uploading' AND archived_at IS NULL AND updated_at<?",
+        conn.execute("UPDATE short_assets SET status='published',playable=0,error='youtube_privacy_pending',updated_at=? WHERE status='uploading' AND archived_at IS NOT NULL AND published_at IS NOT NULL AND updated_at<?",(int(time.time()),int(time.time())-1800))
+        conn.execute("UPDATE short_assets SET status='upload_unknown',error='youtube_upload_unknown',updated_at=? WHERE status='uploading' AND (archived_at IS NULL OR published_at IS NULL) AND updated_at<?",
                      (int(time.time()),int(time.time())-1800))
         cleanup=conn.execute("SELECT youtube_id FROM youtube_cleanup ORDER BY attempted_at LIMIT 5").fetchall()
         published=conn.execute("SELECT id,youtube_id FROM short_assets WHERE status='published' AND archived_at IS NULL AND youtube_id IS NOT NULL AND checked_at<? ORDER BY checked_at LIMIT 5",(int(time.time())-600,)).fetchall()
@@ -297,5 +303,5 @@ def maintain_youtube(db,youtube):
         except ProviderError:
             playable=False
         with db.transaction() as conn:
-            conn.execute("UPDATE short_assets SET playable=?,checked_at=? WHERE id=? AND status='published' AND archived_at IS NULL",
-                         (int(playable),int(time.time()),item["id"]))
+            conn.execute("UPDATE short_assets SET playable=?,checked_at=? WHERE id=? AND status='published' AND archived_at IS NULL AND youtube_id=?",
+                         (int(playable),int(time.time()),item["id"],item["youtube_id"]))

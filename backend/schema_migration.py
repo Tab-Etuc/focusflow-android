@@ -74,6 +74,13 @@ def initialize_schema(conn, schema):
         renders = _columns(conn,"short_render_jobs")
         if renders and "render_mode" not in renders:
             conn.execute("ALTER TABLE short_render_jobs ADD COLUMN render_mode TEXT NOT NULL DEFAULT 'synthetic' CHECK(render_mode IN ('synthetic','recut'))")
+        login_states = _columns(conn, "line_login_states")
+        if login_states and "claimed" not in login_states:
+            conn.execute("ALTER TABLE line_login_states ADD COLUMN claimed INTEGER NOT NULL DEFAULT 0 CHECK(claimed IN (0,1))")
+        multimodal = _columns(conn, "multimodal_jobs")
+        if multimodal and "claim_token" not in multimodal:
+            conn.execute("ALTER TABLE multimodal_jobs ADD COLUMN claim_token TEXT")
+            conn.execute("UPDATE multimodal_jobs SET status='failed',error='index_interrupted' WHERE status='running'")
         _apply_schema(conn, schema)
         if conn.execute("PRAGMA foreign_key_check").fetchone():
             raise RuntimeError("FocusFlow schema upgrade failed foreign-key validation")

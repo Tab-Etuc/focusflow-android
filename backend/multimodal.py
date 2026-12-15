@@ -6,6 +6,7 @@ import re
 import subprocess
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 import httpx
@@ -90,9 +91,34 @@ def enqueue(course_id:int,video_id:int,body:IndexRequest,request:Request,user=De
             return {"status":old["status"]}
         conn.execute("""INSERT INTO multimodal_jobs(video_id,course_id,actor_id,revision,status,updated_at)
             VALUES(?,?,?,?,'pending',?) ON CONFLICT(video_id) DO UPDATE SET course_id=excluded.course_id,
-            actor_id=excluded.actor_id,revision=excluded.revision,status='pending',error=NULL,updated_at=excluded.updated_at""",
+            actor_id=excluded.actor_id,revision=excluded.revision,status='pending',claim_token=NULL,error=NULL,updated_at=excluded.updated_at""",
             (video_id,course_id,user["id"],video["attempt"],now))
     return {"status":"pending"}
+
+
+@router.delete("/videos/{video_id}/multimodal",status_code=204)
+def revoke(course_id:int,video_id:int,request:Request,user=Depends(require_role(*MANAGERS))):
+    from fastapi.responses import Response
+    with request.app.state.db.transaction() as conn:
+        video=require_video(conn,user,course_id,video_id,manage=True)
+        owner_only(video,user)
+        conn.execute("DELETE FROM multimodal_jobs WHERE video_id=?",(video_id,))
+        conn.execute("DELETE FROM multimodal_vectors WHERE video_id=?",(video_id,))
+    return Response(status_code=204)
+
+
+def check_claim(conn,job):
+    if not conn.execute("SELECT 1 FROM multimodal_jobs WHERE video_id=? AND status='running' AND claim_token=?",
+                        (job["video_id"],job["claim_token"])).fetchone():
+        raise ProviderError("multimodal_job_cancelled")
+    actor=conn.execute("SELECT id,role FROM users WHERE id=? AND active=1",(job["actor_id"],)).fetchone()
+    if not actor:
+        raise ProviderError("course_changed")
+    video=require_video(conn,actor,job["course_id"],job["video_id"],manage=True)
+    owner_only(video,actor)
+    if video["attempt"]!=job["revision"] or video["source_kind"]!="local" or video["status"]!="completed":
+        raise ProviderError("course_changed")
+    return video
 
 
 def extract_media(path,start_ms,end_ms,workdir):
@@ -119,20 +145,14 @@ def process_multimodal(db,settings,provider):
         return False
     now=int(time.time())
     with db.transaction() as conn:
-        conn.execute("UPDATE multimodal_jobs SET status='failed',error='index_interrupted',updated_at=? WHERE status='running' AND updated_at<?",(now,now-1800))
-        job=conn.execute("""UPDATE multimodal_jobs SET status='running',updated_at=?
-            WHERE video_id=(SELECT video_id FROM multimodal_jobs WHERE status='pending' ORDER BY updated_at,video_id LIMIT 1) RETURNING *""",(now,)).fetchone()
+        conn.execute("UPDATE multimodal_jobs SET status='failed',claim_token=NULL,error='index_interrupted',updated_at=? WHERE status='running' AND updated_at<?",(now,now-1800))
+        job=conn.execute("""UPDATE multimodal_jobs SET status='running',claim_token=?,updated_at=?
+            WHERE video_id=(SELECT video_id FROM multimodal_jobs WHERE status='pending' ORDER BY updated_at,video_id LIMIT 1) RETURNING *""",(uuid.uuid4().hex,now)).fetchone()
     if not job:
         return False
     try:
         with db.snapshot() as conn:
-            actor=conn.execute("SELECT id,role FROM users WHERE id=? AND active=1",(job["actor_id"],)).fetchone()
-            if not actor:
-                raise ProviderError("course_changed")
-            video=require_video(conn,actor,job["course_id"],job["video_id"],manage=True)
-            owner_only(video,actor)
-            if video["attempt"]!=job["revision"] or video["source_kind"]!="local" or video["status"]!="completed":
-                raise ProviderError("course_changed")
+            video=check_claim(conn,job)
             rows=conn.execute("SELECT id,start_ms,end_ms FROM segments WHERE video_id=? ORDER BY start_ms,id",(job["video_id"],)).fetchall()
         # Bounded, evenly spaced sample; user explicitly opts into external processing.
         selected=[rows[i] for i in np.linspace(0,len(rows)-1,min(12,len(rows)),dtype=int)] if rows else []
@@ -141,29 +161,24 @@ def process_multimodal(db,settings,provider):
         with tempfile.TemporaryDirectory(prefix="multimodal-",dir=settings.data_dir) as tmp:
             for row in selected:
                 for modality,mime,data in extract_media(path,row["start_ms"],row["end_ms"],Path(tmp)):
+                    with db.transaction() as conn:
+                        check_claim(conn,job)
+                        conn.execute("UPDATE multimodal_jobs SET updated_at=? WHERE video_id=? AND claim_token=?",
+                                     (int(time.time()),job["video_id"],job["claim_token"]))
                     vector=provider.embed(data=data,mime_type=mime)
                     vectors.append((job["video_id"],row["id"],modality,row["start_ms"],min(row["end_ms"],row["start_ms"]+15000),provider.model,provider.dimension,vector.tobytes()))
-                with db.transaction() as conn:
-                    conn.execute("UPDATE multimodal_jobs SET updated_at=? WHERE video_id=? AND status='running'",(int(time.time()),job["video_id"]))
         if not vectors:
             raise ProviderError("no_multimodal_media")
         with db.transaction() as conn:
-            actor=conn.execute("SELECT id,role FROM users WHERE id=? AND active=1",(job["actor_id"],)).fetchone()
-            if not actor:
-                raise ProviderError("course_changed")
-            video=require_video(conn,actor,job["course_id"],job["video_id"],manage=True)
-            owner_only(video,actor)
-            if video["attempt"]!=job["revision"] or video["status"]!="completed":
-                raise ProviderError("course_changed")
-            if not conn.execute("SELECT 1 FROM multimodal_jobs WHERE video_id=? AND status='running' AND revision=?",(job["video_id"],job["revision"])).fetchone():
-                return True
+            check_claim(conn,job)
             conn.execute("DELETE FROM multimodal_vectors WHERE video_id=?",(job["video_id"],))
             conn.executemany("INSERT INTO multimodal_vectors(video_id,segment_id,modality,start_ms,end_ms,model,dimension,vector) VALUES(?,?,?,?,?,?,?,?)",vectors)
-            conn.execute("UPDATE multimodal_jobs SET status='completed',updated_at=? WHERE video_id=?",(int(time.time()),job["video_id"]))
+            conn.execute("UPDATE multimodal_jobs SET status='completed',claim_token=NULL,updated_at=? WHERE video_id=? AND claim_token=?",(int(time.time()),job["video_id"],job["claim_token"]))
     except Exception as exc:
         error=exc.code if isinstance(exc,ProviderError) else "multimodal_index_failed"
         with db.transaction() as conn:
-            conn.execute("UPDATE multimodal_jobs SET status='failed',error=?,updated_at=? WHERE video_id=? AND status='running'",(error,int(time.time()),job["video_id"]))
+            conn.execute("UPDATE multimodal_jobs SET status='failed',claim_token=NULL,error=?,updated_at=? WHERE video_id=? AND status='running' AND claim_token=?",
+                         (error,int(time.time()),job["video_id"],job["claim_token"]))
     return True
 
 

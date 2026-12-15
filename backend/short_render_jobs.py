@@ -61,8 +61,8 @@ def enqueue(course_id: int, script_id: int, body: RenderRequest, request: Reques
                 raise HTTPException(409,{"code":"render_already_active"})
             return dict(existing)
         if existing and existing["status"] == "completed" and existing["asset_id"]:
-            asset = conn.execute("SELECT status FROM short_assets WHERE id=?", (existing["asset_id"],)).fetchone()
-            if asset and asset["status"] != "rejected" and existing["render_mode"]==body.mode:
+            asset = conn.execute("SELECT status,archived_at FROM short_assets WHERE id=?", (existing["asset_id"],)).fetchone()
+            if asset and asset["status"] != "rejected" and asset["archived_at"] is None and existing["render_mode"]==body.mode:
                 return dict(existing)
         active = conn.execute("SELECT count(*) FROM short_render_jobs WHERE status IN ('pending','rendering')").fetchone()[0]
         if active >= 20:

@@ -95,6 +95,7 @@ export interface Asset {
   status: string;
   youtube_id: string | null;
   review_version: number;
+  can_republish?: boolean;
   error: string | null;
   reason: string | null;
 }

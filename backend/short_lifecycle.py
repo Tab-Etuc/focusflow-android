@@ -45,7 +45,7 @@ def republish(course_id:int,asset_id:int,body:Publication,request:Request,user=D
     with state.db.transaction() as conn:
         course=require_course(conn,user,course_id,manage=True)
         row=find_asset(conn,course_id,asset_id)
-        if row["status"]!="published" or row["archived_at"] is None or row["review_version"]!=body.version:
+        if row["status"]!="published" or row["published_at"] is None or row["archived_at"] is None or row["review_version"]!=body.version:
             raise HTTPException(409,{"code":"stale_asset_version"})
         current_script(conn,course_id,row["script_id"],row["script_version"],course["revision"])
         if row["production_mode"]=="recut" and not recut_allowed(conn,course_id):
@@ -69,6 +69,8 @@ def republish(course_id:int,asset_id:int,body:Publication,request:Request,user=D
             error="youtube_not_playable"
     except ProviderError as exc:
         error=exc.code
+    except Exception:
+        error="youtube_privacy_failed"
     with state.db.transaction() as conn:
         current=conn.execute("SELECT * FROM short_assets WHERE id=? AND course_id=?",(asset_id,course_id)).fetchone()
         valid=bool(current and current["review_version"]==claimed_version and current["status"]=="uploading")
@@ -82,9 +84,9 @@ def republish(course_id:int,asset_id:int,body:Publication,request:Request,user=D
                 error="course_changed"
         if not valid or error:
             conn.execute("INSERT OR IGNORE INTO youtube_cleanup(youtube_id) VALUES(?)",(row["youtube_id"],))
-            if valid:
+            if valid or (current and current["status"]=="uploading" and current["review_version"]==claimed_version+1 and current["archived_at"] is not None and current["published_at"] is not None):
                 conn.execute("UPDATE short_assets SET status='published',error=?,playable=0,updated_at=? WHERE id=?",
-                             (error,int(time.time()),asset_id))
+                             (error or "course_changed",int(time.time()),asset_id))
         else:
             conn.execute("UPDATE short_assets SET status='published',archived_at=NULL,archive_reason=NULL,playable=1,error=NULL,checked_at=?,updated_at=? WHERE id=?",
                          (int(time.time()),int(time.time()),asset_id))

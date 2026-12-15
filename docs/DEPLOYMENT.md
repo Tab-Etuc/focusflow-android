@@ -37,7 +37,7 @@ tailscale funnel status
 
 ## SkyLab 正式環境
 
-SkyLab VM107 以專用的 `focusflow` 帳號執行 API、Worker 和 repository 專用的 GitHub Actions runner。API 監聽 `127.0.0.1:8766`。SkyLab 公開入口需為 `tab.focucflow.ai.skylab-tw.com` 提供受信任的 HTTPS 憑證，並將同一主機名稱的請求轉發到 VM 的 API。
+SkyLab VM107 以專用的 `focusflow` 帳號執行 API、Worker 和 repository 專用的 GitHub Actions runner。API 監聽 `127.0.0.1:8766`。正式網址為 `https://tab-focusflow.skylab-tw.com`。SkyLab 的網址發布提供 HTTPS，並將請求轉發到 `192.168.60.5:80`。VM 上的 nginx 使用 `/etc/nginx/sites-available/focusflow-skylab`，將該主機名稱的請求轉發到本機 API。
 
 - `~/app/current` 指向本次部署的程式、Web 資產和簽章 APK。SQLite 與教材集中在 `~/app/data/production`。
 - 模型設定於 `~/.config/focusflow/model.env`，Android 簽章位於 `~/.config/focusflow-shared-signing/`。備份包含資料目錄和這兩份私人設定。

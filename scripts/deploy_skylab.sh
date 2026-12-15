@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-origin=https://tab.focucflow.ai.skylab-tw.com
+origin=https://tab-focusflow.skylab-tw.com
 app="$HOME/app"
 config="$HOME/.config/focusflow/model.env"
 units=(focusflow-android-api.service focusflow-android-worker.service)

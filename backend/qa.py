@@ -15,7 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from backend.ai import ProviderError
 from backend.answer_stream import answer_preview
 from backend.courses import MANAGERS, record, require_course
-from backend.retrieval import ANSWER_SCHEMA, REFUSAL, SYSTEM, citation_map, has_evidence, normalize, retrieve, search_query, signature, validate_answer
+from backend.retrieval import ANSWER_SCHEMA, GENERAL_NOTICE, REFUSAL, SYSTEM, citation_map, has_evidence, normalize, retrieve, search_query, signature, validate_answer
 from backend.session import bearer, get_user, require_role
 
 router=APIRouter(prefix="/courses/{course_id}",tags=["course Q&A"])
@@ -97,11 +97,16 @@ def _begin(db,settings,actor,course_id,conversation_id,body):
 
 def _history(conn,message):
     rows=conn.execute(
-        "SELECT question,answer,status FROM messages WHERE conversation_id=? AND id<? AND revision=? "
+        "SELECT question,answer,status,citation_ids FROM messages WHERE conversation_id=? AND id<? AND revision=? "
         "AND status IN ('answered','partial','refused') ORDER BY id DESC LIMIT 4",
         (message["conversation_id"],message["id"],message["revision"]),
     ).fetchall()
-    return [{"question":row["question"],"answer":row["answer"][:1200],"status":row["status"]} for row in reversed(rows)]
+    return [{"question":row["question"],"answer":row["answer"][:1200],"status":_answer_status(row)}
+            for row in reversed(rows)]
+
+
+def _answer_status(row):
+    return "general" if row["status"]=="partial" and row["citation_ids"]=="[]" else row["status"]
 
 
 def _cache_rows(conn,ai,course_id,revision):
@@ -135,7 +140,11 @@ def _public(message,revision,evidence):
     if message["status"]=="pending" and int(time.time())-message["updated_at"]>300:
         return {"id":message["id"],"question":message["question"],"status":"failed","answer":None,"citations":[],"error":"request_expired","attempt":message["attempt"]}
     identifiers=json.loads(message["citation_ids"])
-    return {"id":message["id"],"question":message["question"],"status":message["status"],"answer":message["answer"],
+    status=_answer_status(message)
+    answer=message["answer"]
+    if status=="general":
+        answer=f"{GENERAL_NOTICE}\n\n{answer}"
+    return {"id":message["id"],"question":message["question"],"status":status,"answer":answer,
             "citations":[evidence[i] for i in identifiers if i in evidence],"error":message["error"],"attempt":message["attempt"]}
 
 
@@ -199,6 +208,7 @@ def run_message(db,ai,actor,course_id,conversation_id,identifier,on_preview=None
         available=has_evidence(conn,course_id)
     status,answer,ids,error,cache="refused",REFUSAL,[],None,None
     try:
+        evidence=[]
         if available:
             question=normalize(message["question"])
             hit=_cache_hit(rows,question)
@@ -217,16 +227,16 @@ def run_message(db,ai,actor,course_id,conversation_id,identifier,on_preview=None
                         if current["revision"]!=message["revision"]:
                             raise ProviderError("course_content_changed")
                         evidence=retrieve(conn,course_id,query,vector,ai.settings.embedding_model)
-                    if evidence:
-                        payload={"question":message["question"],"history":history,"evidence":evidence}
-                        if on_preview is None:
-                            output=ai.structured(SYSTEM,payload,"course_answer",ANSWER_SCHEMA)
-                        else:
-                            output=ai.structured_stream(SYSTEM,payload,"course_answer",ANSWER_SCHEMA,
-                                                        lambda raw: on_preview(answer_preview(raw)))
-                        status,answer,ids=validate_answer(output,evidence)
-                        if status=="answered" and not history:
-                            cache=(question,vector)
+        if status=="refused" and (evidence or ai.configured["llm"]):
+            payload={"course":course["name"],"question":message["question"],"history":history,"evidence":evidence}
+            if on_preview is None:
+                output=ai.structured(SYSTEM,payload,"course_answer",ANSWER_SCHEMA)
+            else:
+                output=ai.structured_stream(SYSTEM,payload,"course_answer",ANSWER_SCHEMA,
+                                            lambda raw: on_preview(answer_preview(raw)))
+            status,answer,ids=validate_answer(output,evidence)
+            if status=="answered" and not history:
+                cache=(question,vector)
     except ProviderError as exc:
         status,answer,ids,error,cache="failed",None,[],exc.code,None
     except HTTPException:

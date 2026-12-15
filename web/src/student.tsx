@@ -511,7 +511,7 @@ function ChatPanel({
         <span className="feature-icon">
           <Sparkles />
         </span>
-        <p>依照課程教材回答，附上可跳轉的來源片段。</p>
+        <p>有教材依據時附上可跳轉引用。相關概念也可用一般知識補充。</p>
       </div>
       <Feedback
         error={conversations.error || loadError || action.error}

@@ -30,7 +30,10 @@ class FakeAI:
         self.last_payload=payload
         if self.mode=="error":
             raise ProviderError("provider_timeout")
-        if self.mode=="refuse":
+        if self.mode in {"general","general_with_fake_citation"}:
+            return {"status":"general","answer":"RIGHT JOIN 保留右表所有資料列。",
+                    "cited_ids":[payload["evidence"][0]["id"]] if self.mode=="general_with_fake_citation" else []}
+        if self.mode=="refuse" or not payload["evidence"]:
             return {"status":"refused","answer":"unknown","cited_ids":[]}
         identifier=999999 if self.mode=="invalid" else payload["evidence"][0]["id"]
         return {"status":"answered","answer":"LEFT JOIN 保留左表。","cited_ids":[identifier]}
@@ -97,7 +100,7 @@ def test_qa_refusal_retry_and_quota(client):
     conv=conversation(client,student,course)
     result=ask(client,student,course,conv).json()
     assert result["status"]=="refused" and result["citations"]==[]
-    assert ai.generation_calls==0
+    assert ai.generation_calls==1 and ai.embedding_calls==0
     video=create_video(client,course,teacher)
     caption(client,course,video,teacher)
     process_one(client.app.state.db,client.app.state.settings,ai,Transcriber())
@@ -209,3 +212,35 @@ def test_pending_message_recovers_after_reconnect_and_timeout(client):
     assert recovered["attempt"] == 2
     with state.db.connect() as conn:
         assert conn.execute("SELECT count(*) FROM question_usage").fetchone()[0] == 2
+
+
+def test_general_answer_has_no_teaching_citations_or_faq_cache(client):
+    ai, _, student, course = prepare(client)
+    conv = conversation(client, student, course)
+    assert ask(client, student, course, conv).json()["status"] == "answered"
+    ai.mode = "general"
+    followup = ask(client, student, course, conv, "那有 RIGHT JOIN 嗎？", "right-join-followup").json()
+    assert followup["status"] == "general"
+    assert followup["answer"].startswith("一般知識補充（未引用課程教材）")
+    assert "右表" in followup["answer"]
+    assert followup["citations"] == []
+    assert ai.last_payload["history"][0]["status"] == "answered"
+    root = f"/courses/{course}/conversations/{conv}/messages"
+    restored = client.get(f"{root}/{followup['id']}", headers=headers(student)).json()
+    assert restored == followup
+    ai.mode = "general_with_fake_citation"
+    invalid = ask(client, student, course, conv, "有右外部連接嗎？", "invalid-general-citation").json()
+    assert invalid["status"] == "failed" and invalid["error"] == "invalid_answer_citations"
+    with client.app.state.db.snapshot() as conn:
+        assert conn.execute("SELECT count(*) FROM faq_cache").fetchone()[0] == 1
+
+
+def test_general_answer_without_indexed_material_skips_embedding(client):
+    ai, _, student, course = prepare(client, with_video=False)
+    ai.mode = "general"
+    conv = conversation(client, student, course)
+    result = ask(client, student, course, conv, "SQL 的 RIGHT JOIN 會保留哪張表？").json()
+    assert result["status"] == "general" and result["citations"] == []
+    assert ai.generation_calls == 1 and ai.embedding_calls == 0
+    assert ai.last_payload["evidence"] == []
+    assert ai.last_payload["course"]

@@ -48,6 +48,7 @@ def candidates(conn, course_id, revision):
         """SELECT question, count(*) AS count FROM messages m
            JOIN conversations c ON c.id=m.conversation_id
            WHERE c.course_id=? AND m.revision=? AND m.status IN ('answered','partial')
+           AND m.citation_ids<>'[]'
            GROUP BY question ORDER BY count DESC,question LIMIT 200""",
         (course_id, revision),
     )

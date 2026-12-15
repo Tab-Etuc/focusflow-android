@@ -215,7 +215,7 @@ def test_pending_message_recovers_after_reconnect_and_timeout(client):
 
 
 def test_general_answer_has_no_teaching_citations_or_faq_cache(client):
-    ai, _, student, course = prepare(client)
+    ai, teacher, student, course = prepare(client)
     conv = conversation(client, student, course)
     assert ask(client, student, course, conv).json()["status"] == "answered"
     ai.mode = "general"
@@ -228,6 +228,8 @@ def test_general_answer_has_no_teaching_citations_or_faq_cache(client):
     root = f"/courses/{course}/conversations/{conv}/messages"
     restored = client.get(f"{root}/{followup['id']}", headers=headers(student)).json()
     assert restored == followup
+    topics = client.get(f"/courses/{course}/short-topics", headers=headers(teacher)).json()["items"]
+    assert [item["topic"] for item in topics] == ["LEFT JOIN 保留哪張表？"]
     ai.mode = "general_with_fake_citation"
     invalid = ask(client, student, course, conv, "有右外部連接嗎？", "invalid-general-citation").json()
     assert invalid["status"] == "failed" and invalid["error"] == "invalid_answer_citations"

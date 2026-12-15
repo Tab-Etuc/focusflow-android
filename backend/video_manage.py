@@ -56,7 +56,7 @@ def retry(course_id: int,video_id: int,request: Request,user=Depends(require_rol
         owner_only(row,user)
         if row["status"]!="failed":
             raise HTTPException(409,{"code":"only_failed_video_can_retry"})
-        if not storage_path(request.app.state.settings.data_dir,row["storage_id"]).is_file():
+        if row["source_kind"]=="local" and not storage_path(request.app.state.settings.data_dir,row["storage_id"]).is_file():
             raise HTTPException(409,{"code":"source_file_missing"})
         conn.execute("UPDATE videos SET status='queued',error=NULL,updated_at=? WHERE id=?", (int(time.time()),video_id))
         record(conn,user,f"video_retry:{video_id}")

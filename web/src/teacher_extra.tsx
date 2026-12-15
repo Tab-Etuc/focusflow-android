@@ -307,7 +307,10 @@ export function BatchUpload({
   reload: () => void;
 }) {
   const [files, setFiles] = useState<File[]>([]),
+    [urls, setUrls] = useState(""),
     [consent, setConsent] = useState(false),
+    [publishYoutube, setPublishYoutube] = useState(false),
+    [youtubeDisclosed, setYoutubeDisclosed] = useState(false),
     [result, setResult] = useState<string[]>([]),
     [progress, setProgress] = useState("");
   const action = useAction();
@@ -322,6 +325,10 @@ export function BatchUpload({
           onChange={(e) => setFiles(Array.from(e.target.files || []))}
         />
       </label>
+      <label className="field">
+        <span>YouTube 網址（每行一筆）</span>
+        <textarea value={urls} onChange={(e) => setUrls(e.target.value)} />
+      </label>
       <label className="check">
         <input
           type="checkbox"
@@ -330,12 +337,23 @@ export function BatchUpload({
         />
         已取得所有教材使用授權
       </label>
+      {files.length > 0 && <>
+        <label className="check"><input type="checkbox" checked={publishYoutube} onChange={(e) => setPublishYoutube(e.target.checked)} />本機影片處理完成後自動上傳至 YouTube（不公開）</label>
+        {publishYoutube && <label className="check"><input type="checkbox" checked={youtubeDisclosed} onChange={(e) => setYoutubeDisclosed(e.target.checked)} />影片含 AI 生成內容</label>}
+      </>}
       <button
         className="primary"
         disabled={!consent || action.busy}
         onClick={() =>
           void action.run(async () => {
-            if (files.length < 1 || files.length > 10)
+            const links = urls
+              .split("\n")
+              .map((x) => x.trim())
+              .filter(Boolean);
+            if (
+              files.length + links.length < 1 ||
+              files.length + links.length > 10
+            )
               throw new Error("每批限 1 至 10 支影片");
             const items: Record<string, unknown>[] = [],
               failures: string[] = [];
@@ -348,6 +366,8 @@ export function BatchUpload({
                   title: f.name.slice(0, 200),
                   upload_id,
                   authorized: true,
+                  publish_youtube: publishYoutube,
+                  youtube_ai_disclosed: publishYoutube && youtubeDisclosed,
                 });
               } catch (e) {
                 failures.push(
@@ -355,6 +375,12 @@ export function BatchUpload({
                 );
               }
             }
+            for (const [i, url] of links.entries())
+              items.push({
+                title: "YouTube 教材 " + (i + 1),
+                youtube_url: url,
+                authorized: true,
+              });
             if (items.length) {
               const batch = await api.json<{
                 items: { title: string; status: string; error?: string }[];
@@ -432,8 +458,22 @@ export function VideoOptions({
     [duration, setDuration] = useState(
       String(Math.ceil((video.duration_ms || 0) / 1000) || ""),
     ),
-    [confirm, setConfirm] = useState("");
+    [confirm, setConfirm] = useState(""),
+    [consent, setConsent] = useState(false),
+    [disclose, setDisclose] = useState(false);
   const action = useAction();
+  const youtube = useLoad(
+    (signal) =>
+      open && video.source_kind === "local" && video.status === "completed"
+        ? api.json<{ status: string; error?: string; configured: boolean; youtube_id?: string }>(
+            path + "/youtube",
+            "GET",
+            undefined,
+            signal,
+          )
+        : Promise.resolve(undefined),
+    [api, path, open, video.status, video.source_kind],
+  );
   return (
     <>
       <button className="link" onClick={() => setOpen((v) => !v)}>
@@ -477,6 +517,57 @@ export function VideoOptions({
               更新字幕
             </Submit>
           </form>
+          {video.source_kind === "local" && video.status === "completed" && (
+            <>
+              <p>
+                YouTube 狀態：{youtube.data?.status || "讀取中"}{" "}
+                {youtube.data?.error || ""}
+              </p>
+              <Feedback error={youtube.error} />
+              {youtube.data && !youtube.data.configured && <p className="muted">YouTube 授權尚未設定；本機影片仍可正常播放。</p>}
+              {youtube.data?.status === "queued" && <p>已取得上傳同意，等待背景工作處理。</p>}
+              {youtube.data?.youtube_id && /^[A-Za-z0-9_-]{11}$/.test(youtube.data.youtube_id) && <a href={"https://youtu.be/" + youtube.data.youtube_id} target="_blank" rel="noreferrer">在 YouTube 預覽</a>}
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={consent}
+                  onChange={(e) => setConsent(e.target.checked)}
+                />
+                同意上傳至 YouTube（不公開）
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={disclose}
+                  onChange={(e) => setDisclose(e.target.checked)}
+                />
+                影片含 AI 生成內容
+              </label>
+              <button
+                className="secondary"
+                disabled={
+                  !consent ||
+                  action.busy ||
+                  !youtube.data?.configured ||
+                  !["not_uploaded", "upload_failed"].includes(
+                    youtube.data?.status || "",
+                  )
+                }
+                onClick={() =>
+                  void action.run(async () => {
+                    const result = await api.json<{status: string; error?: string}>(path + "/youtube", "POST", {
+                      consent: true,
+                      ai_disclosed: disclose,
+                    });
+                    youtube.reload();
+                    if (result.status !== "uploaded") throw new Error(result.error || "YouTube 上傳尚未完成");
+                  }, "已上傳 YouTube")
+                }
+              >
+                上傳 YouTube
+              </button>
+            </>
+          )}
           <label className="field">
             <span>移除教材</span>
             <select

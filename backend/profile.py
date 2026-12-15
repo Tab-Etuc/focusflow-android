@@ -1,3 +1,5 @@
+import re
+import secrets
 import sqlite3
 import time
 
@@ -37,6 +39,25 @@ class ProfilePatch(BaseModel):
         return value
 
 
+class ResetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(min_length=1, max_length=254)
+
+
+class ResetConfirm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(min_length=1, max_length=254)
+    code: str = Field(pattern=r"^[0-9]{6}$")
+    new_password: str = Field(min_length=8, max_length=1024)
+
+
+def _email(value):
+    value = value.strip().lower()
+    if not EMAIL.fullmatch(value):
+        raise HTTPException(422, {"code": "invalid_email"})
+    return value
+
+
 @router.get("/me/profile")
 def profile(request: Request, user=Depends(get_user)):
     with request.app.state.db.connect() as conn:
@@ -72,6 +93,7 @@ def update_profile(body: ProfilePatch, request: Request, user=Depends(get_user))
         auth = None
         if credential_change:
             conn.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
+            conn.execute("DELETE FROM password_resets WHERE user_id=?", (user["id"],))
             conn.execute("DELETE FROM login_failures WHERE email IN (?,?)", (row["email"], new_email))
             token, expires = _session(conn, user["id"], request.app.state.settings.session_hours)
             auth = {"access_token": token, "token_type": "bearer", "expires_at": expires}
@@ -101,3 +123,60 @@ def delete_avatar(request: Request, user=Depends(get_user)):
     with request.app.state.db.transaction() as conn:
         conn.execute("DELETE FROM avatars WHERE user_id=?", (user["id"],))
     return Response(status_code=204)
+
+
+@router.post("/auth/reset/request")
+def request_reset(body: ResetRequest, request: Request):
+    email = _email(body.email)
+    now = int(time.time())
+    mailer = request.app.state.mailer
+    if not mailer.configured:
+        raise HTTPException(503, {"code": "mail_not_configured"})
+    db = request.app.state.db
+    delivery = None
+    with db.transaction() as conn:
+        user = conn.execute("SELECT id,email FROM users WHERE email=? AND active=1", (email,)).fetchone()
+        if user:
+            reset = conn.execute("SELECT created_at FROM password_resets WHERE user_id=?", (user["id"],)).fetchone()
+            if not reset or reset["created_at"] <= now - 60:
+                code = f"{secrets.randbelow(1_000_000):06d}"
+                digest = mailer.digest(user["id"], code)
+                conn.execute("INSERT INTO password_resets(user_id,digest,expires,attempts,created_at) VALUES(?,?,?,0,?) ON CONFLICT(user_id) DO UPDATE SET digest=excluded.digest,expires=excluded.expires,attempts=0,created_at=excluded.created_at",
+                             (user["id"], digest, now + 600, now))
+                delivery = (user["id"], user["email"], code, digest)
+    if delivery:
+        try:
+            mailer.send(delivery[1], delivery[2])
+        except Exception:
+            with db.transaction() as conn:
+                conn.execute("DELETE FROM password_resets WHERE user_id=? AND digest=?", (delivery[0], delivery[3]))
+            raise HTTPException(503, {"code": "mail_delivery_failed"}) from None
+    return {"accepted": True}
+
+
+@router.post("/auth/reset/confirm")
+def confirm_reset(body: ResetConfirm, request: Request):
+    email = _email(body.email)
+    now = int(time.time())
+    mailer = request.app.state.mailer
+    if not mailer.configured:
+        raise HTTPException(503, {"code": "mail_not_configured"})
+    error = None
+    with request.app.state.db.transaction() as conn:
+        user = conn.execute("SELECT * FROM users WHERE email=? AND active=1", (email,)).fetchone()
+        reset = conn.execute("SELECT * FROM password_resets WHERE user_id=?", (user["id"],)).fetchone() if user else None
+        if not reset or reset["expires"] <= now or reset["attempts"] >= 5:
+            error = "invalid_or_expired_reset"
+        elif not secrets.compare_digest(reset["digest"], mailer.digest(user["id"], body.code)):
+            conn.execute("UPDATE password_resets SET attempts=attempts+1 WHERE user_id=?", (user["id"],))
+            error = "invalid_or_expired_reset"
+        elif _matches(body.new_password, user["password"]):
+            error = "same_password"
+        else:
+            conn.execute("UPDATE users SET password=? WHERE id=?", (_password_hash(body.new_password), user["id"]))
+            conn.execute("DELETE FROM password_resets WHERE user_id=?", (user["id"],))
+            conn.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
+            conn.execute("DELETE FROM login_failures WHERE email=?", (email,))
+    if error:
+        raise HTTPException(400, {"code": error})
+    return {"reset": True}

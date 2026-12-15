@@ -39,6 +39,7 @@ import {
 } from "./ui";
 import { Media, type Seek } from "./media";
 import { OfflineDownload } from "./offline";
+import { LineBinding } from "./account";
 import { recognizeVoice, voiceAvailable } from "./device";
 import type { Session } from "./api";
 import { StudyTools, VideoStudy } from "./study";
@@ -185,6 +186,7 @@ export function StudentCourse({
           )}
         />
       </Card>
+      <details className="card"><summary>在 LINE 繼續學習</summary><LineBinding api={api} courseId={course.id} /></details>
       </>}
     </>
   );
@@ -786,6 +788,7 @@ export function Lesson({
             <Media
               api={api}
               path={path + "/media"}
+              youtube={video.youtube_id}
               seek={seek}
               onTime={setTime}
               onProgress={(start, end) =>
@@ -798,12 +801,14 @@ export function Lesson({
               }
             />
           </Card>
+          {video.source_kind === "local" && (
             <OfflineDownload
               api={api}
               session={session}
               course={course.id}
               video={video.id}
             />
+          )}
           <VideoStudy key={path} api={api} path={path} root={root} choose={choose} contextRevision={contextRevision}/>
           <Card title="同步逐字稿">
             <Feedback error={transcript.error} busy={transcript.loading} />
@@ -891,6 +896,7 @@ function ShortPlayer({ api, items }: { api: Api; items: Short[] }) {
         path={
           "/courses/" + item.course_id + "/short-assets/" + item.id + "/media"
         }
+        youtube={item.youtube_id}
         vertical
       />
       <div className="row spread">

@@ -60,7 +60,7 @@ def lease(course_id: int, video_id: int, request: Request, response: Response,
         course=require_course(conn,user,course_id)
         video=require_video(conn,user,course_id,video_id)
         allowed=policy(conn,course_id)
-        if not allowed["enabled"]:
+        if not allowed["enabled"] or video["source_kind"]!="local":
             raise HTTPException(403,{"code":"offline_not_allowed"})
         path=storage_path(state.settings.data_dir,video["storage_id"])
         if not path.is_file():

@@ -14,12 +14,14 @@
     "@capacitor/core": "^7.4.0",
     "@noble/hashes": "1.8.0",
     "lucide-react": "^0.468.0",
+    "qrcode": "1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.4.0",
     "@playwright/test": "^1.51.0",
+    "@types/qrcode": "1.5.6",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.4.0",

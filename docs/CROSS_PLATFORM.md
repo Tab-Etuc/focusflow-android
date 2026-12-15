@@ -21,7 +21,7 @@ Debug APK：`web/android/app/build/outputs/apk/debug/app-debug.apk`。
 
 ```bash
 uv run --extra worker python -m scripts.init_shared_signing
-uv run --extra worker python -m scripts.build_release --api-url https://YOUR-HOST:8443 --version 1.0.2
+uv run --extra worker python -m scripts.build_release --api-url https://YOUR-HOST:8443 --version 1.0.1
 ```
 
 唯一正式 APK：`data/releases/focusflow.apk`；由 `FOCUSFLOW_RELEASE_APK` 配置下載入口 `/download.apk`。原先的 `/download-shared.apk` 網址永久轉址至同一成品。套件識別 `tw.focusflow.shared` 及已發布簽章保持一致，可直接更新已安裝的 React/Capacitor App。更早使用其他套件識別的 App 須另外安裝此 APK；課程和帳號等伺服器資料保留，裝置本機筆記不會自動移轉。
@@ -53,5 +53,5 @@ uv run --extra worker python -m scripts.run_android_smoke
 - APK：https://codexpro-wsl.tail7c6bb5.ts.net:8443/download.apk
 - APK 私鑰：`~/.config/focusflow-shared-signing/`（安全備份，禁止提交 Git）。
 - 示範課程「資料庫系統｜SQL JOIN 實作」，專用帳號資料保存在 `~/.config/focusflow/shared-demo-credentials.json`。
-- 2026-12-11：Release / Lint 及 v2/v3 簽章成功，APK 3,036,832 bytes，SHA-256 `9360445df9f0266656051c50e7fcb797fab94a6f258789dd35ad13edd72d4d22`。公開 HTTPS 四個前端資產與 APK 逐檔相同，API/Worker 正常，匿名教材拒絕、Android CORS 及 QR 通過。
-- 歷次整合驗收結果見 REQUIREMENTS.md。裝置語音、PiP、大型離線影片仍須獨立實測。
+- 2026-12-11：Release / Lint 及 v2/v3 簽章成功，APK 3,049,120 bytes，SHA-256 `462c1f3c5d068ac9fce48981d91dbc7d6eb1552cbfb8babb1be28be41e255b2c`。公開 HTTPS 四個前端資產與 APK 逐檔相同，API/Worker 正常，匿名教材拒絕、Android CORS 及 QR 通過。
+- 歷次整合驗收結果見 REQUIREMENTS.md。裝置語音、PiP、大型離線影片、LINE webhook、YouTube OAuth 與 SMTP 正式憑證串接仍須獨立實測。

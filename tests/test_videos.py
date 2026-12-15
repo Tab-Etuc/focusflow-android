@@ -1,4 +1,3 @@
-from test_processing import upload_video, synthetic_video
 from test_courses import create
 from test_session import account, headers
 
@@ -18,13 +17,11 @@ def test_chunked_upload_and_partial_batch(client):
     assert client.put(path+"?offset=1", headers=auth, content=content[:8]).status_code == 409
     assert client.put(path+"?offset=0", headers=auth, content=content[:8]).json()["received"] == 8
     assert client.put(path+"?offset=8", headers=auth, content=content[8:]).json()["complete"]
-    duplicate = upload_video(client,course,teacher,content)
-    another = upload_video(client,course,teacher,synthetic_video())
     batch = client.post(root+"/video-batches", headers=auth, json={"items":[
         {"title":"SQL","upload_id":upload_id,"authorized":True},
-        {"title":"Missing file","authorized":True},
-        {"title":"Another","upload_id":another,"authorized":True},
-        {"title":"Duplicate","upload_id":duplicate,"authorized":True},
+        {"title":"Bad link","youtube_url":"https://example.test/not-youtube","authorized":True},
+        {"title":"YouTube","youtube_url":"https://youtu.be/abcdefghijk","authorized":True},
+        {"title":"Duplicate","youtube_url":"https://www.youtube.com/watch?v=abcdefghijk","authorized":True},
     ]})
     assert batch.status_code == 201, batch.text
     items = batch.json()["items"]
@@ -47,8 +44,7 @@ def test_upload_validation_and_course_isolation(client):
     assert client.get(root+f"/uploads/{started['id']}",headers=auth).json()["received"] == 0
     assert client.get(root+"/videos",headers=headers(student)).status_code == 404
     client.post(root+"/enrollments",headers=auth,json={"email":body["email"]})
-    upload = upload_video(client,course,teacher,synthetic_video())
-    batch = client.post(root+"/video-batches",headers=auth,json={"items":[{"title":"Queued","upload_id":upload,"authorized":True}]}).json()
+    batch = client.post(root+"/video-batches",headers=auth,json={"items":[{"title":"Queued","youtube_url":"https://youtu.be/abcdefghijk","authorized":True}]}).json()
     assert client.get(root+"/videos",headers=headers(student)).json()["items"] == []
     assert client.get(root+f"/videos/{batch['items'][0]['video_id']}",headers=headers(student)).status_code == 404
 
@@ -62,10 +58,9 @@ def test_batch_history_pagination_and_partial_status(client):
     root = f"/courses/{course}/video-batches"
     auth = headers(teacher)
     for i in range(3):
-        upload = upload_video(client,course,teacher,synthetic_video())
         response = client.post(root, headers=auth, json={"items":[
             {"title":f"failed {i}","upload_id":"failed-upload","authorized":True},
-            {"title":f"video {i}","upload_id":upload,"authorized":True}]})
+            {"title":f"video {i}","youtube_url":f"https://youtu.be/abcdefghij{i}","authorized":True}]})
         assert response.status_code == 201
     with client.app.state.db.transaction() as conn:
         conn.execute("UPDATE videos SET status='completed'")

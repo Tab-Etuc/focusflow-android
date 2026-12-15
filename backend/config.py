@@ -5,6 +5,14 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 
+def external_env():
+    """Read optional private service settings; process env has precedence."""
+    local = dotenv_values(".env")
+    path = os.getenv("FOCUSFLOW_INTEGRATIONS_CONFIG") or Path.home() / ".config/focusflow/integrations.env"
+    private = dotenv_values(path) if Path(path).is_file() else {}
+    return {**local, **private, **os.environ}
+
+
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path

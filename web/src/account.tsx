@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { Api, User, Session, label } from "./api";
+import QRCode from "qrcode";
+import { Api, User, Session, Course, label } from "./api";
 import {
   Card,
   Title,
@@ -51,21 +52,88 @@ export function PrivateImage({
   );
 }
 
-export function ActivateAccount({api,onSession,back}:{api:Api;onSession:(s:Session)=>void;back:()=>void}) {
-  const [code,setCode]=useState(""),[password,setPassword]=useState("");
-  const action=useAction();
-  return <Card title="啟用受邀帳號">
-    <form className="stack" onSubmit={e=>formAction(e,()=>void action.run(async()=>{
-      onSession(await api.json<Session>("/auth/activate","POST",{code,password}));
-    }))}>
-      <Field label="邀請碼" value={code} onChange={setCode}/>
-      <Field label="新密碼" type="password" value={password} onChange={setPassword}/>
-      <Submit busy={action.busy} disabled={password.length<8||!code}>啟用並登入</Submit>
-    </form>
-    <Feedback {...action}/><button className="link" onClick={back}>返回登入</button>
-  </Card>;
+export function AccountRecovery({
+  api,
+  onSession,
+  back,
+  mode,
+}: {
+  api: Api;
+  onSession: (s: Session) => void;
+  back: () => void;
+  mode: "reset" | "activate";
+}) {
+  const [email, setEmail] = useState(""),
+    [code, setCode] = useState(""),
+    [password, setPassword] = useState("");
+  const action = useAction();
+  return (
+    <Card title={mode === "reset" ? "重設密碼" : "啟用受邀帳號"}>
+      {mode === "reset" && (
+        <>
+          <Field label="Email" type="email" value={email} onChange={setEmail} />
+          <button
+            className="secondary"
+            disabled={action.busy || !email}
+            onClick={() =>
+              void action.run(async () => {
+                await api.json("/auth/reset/request", "POST", { email });
+              }, "若帳號存在，已送出驗證碼")
+            }
+          >
+            寄送驗證碼
+          </button>
+        </>
+      )}
+      <form
+        className="stack"
+        onSubmit={(e) =>
+          formAction(
+            e,
+            () =>
+              void action.run(async () => {
+                if (mode === "activate")
+                  onSession(
+                    await api.json<Session>("/auth/activate", "POST", {
+                      code,
+                      password,
+                    }),
+                  );
+                else {
+                  await api.json("/auth/reset/confirm", "POST", {
+                    email,
+                    code,
+                    new_password: password,
+                  });
+                  back();
+                }
+              }),
+          )
+        }
+      >
+        <Field
+          label={mode === "reset" ? "六位驗證碼" : "邀請碼"}
+          value={code}
+          onChange={setCode}
+        />
+        <Field
+          label="新密碼"
+          type="password"
+          value={password}
+          onChange={setPassword}
+        />
+        <Submit busy={action.busy} disabled={password.length < 8 || !code}>
+          {" "}
+          {mode === "reset" ? "重設密碼" : "啟用並登入"}
+        </Submit>
+      </form>
+      <Feedback {...action} />
+      <button className="link" onClick={back}>
+        返回登入
+      </button>
+    </Card>
+  );
 }
-
 export function FullProfile({
   api,
   user,
@@ -194,6 +262,135 @@ export function FullProfile({
             儲存
           </Submit>
         </form>
+        <Feedback {...action} />
+      </Card>
+    </>
+  );
+}
+
+export function LineBinding({ api, courseId }: { api: Api; courseId?: number }) {
+  const state = useLoad(
+    (signal) =>
+      api.json<{ linked: boolean; course_id: number | null; configured: boolean; demo: boolean }>(
+        "/line/binding",
+        "GET",
+        undefined,
+        signal,
+      ),
+    [api],
+  );
+  const courses = useLoad(
+    (signal) => api.list<Course>("/courses", undefined, "after", signal),
+    [api],
+  );
+  const [course, setCourse] = useState(courseId ? String(courseId) : ""),
+    [code, setCode] = useState<{
+      message: string;
+      url: string | null;
+      expires_at: number;
+    }>();
+  const action = useAction();
+  const [qr, setQr] = useState("");
+  useEffect(() => {
+    let live = true;
+    setQr("");
+    if (code?.url)
+      void QRCode.toDataURL(code.url, { width: 220, margin: 2 })
+        .then((url) => {
+          if (live) setQr(url);
+        })
+        .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [code]);
+  return (
+    <>
+      {!courseId && <Title title="LINE 助教" subtitle="與 App 共用課程問答與每日額度" />}
+      <Card title="帳號綁定">
+        <Feedback
+          error={state.error || courses.error}
+          busy={state.loading || courses.loading}
+        />
+        <p>{state.data?.linked ? "已綁定 LINE 帳號" : "尚未綁定"}</p>
+        {state.data && !state.data.configured && <p className="muted">LINE 助教已內建，服務憑證尚未設定。網頁課程問答仍可使用。</p>}
+        {state.data?.demo && <p className="muted">請註冊自己的學生帳號後綁定 LINE。</p>}
+        <label className="field">
+          <span>指定課程（選填）</span>
+          <select value={course} disabled={!!courseId} onChange={(e) => setCourse(e.target.value)}>
+            <option value="">稍後選擇</option>
+            {courses.data?.items.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          className="primary"
+          disabled={action.busy || !state.data?.configured || state.data.demo}
+          onClick={() =>
+            void action.run(async () =>
+              setCode(
+                await api.json(
+                  "/line/bind-code",
+                  "POST",
+                  course ? { course_id: Number(course) } : {},
+                ),
+              ),
+            )
+          }
+        >
+          產生一次性綁定碼
+        </button>
+        {code && (
+          <div className="stack">
+            <strong>{code.message}</strong>
+            <p>
+              有效至{" "}
+              {new Date(code.expires_at * 1000).toLocaleTimeString("zh-TW")}
+            </p>
+            {qr && (
+              <img className="binding-qr" src={qr} alt="LINE 綁定 QR Code" />
+            )}
+            {code.url && (
+              <a href={code.url} target="_blank" rel="noreferrer">
+                開啟 LINE 進行綁定
+              </a>
+            )}
+            <button
+              className="secondary"
+              onClick={() =>
+                void action.run(
+                  async () => navigator.clipboard.writeText(code.message),
+                  "已複製",
+                )
+              }
+            >
+              複製綁定訊息
+            </button>
+          </div>
+        )}
+        <div className="row">
+          <button className="secondary" onClick={state.reload}>
+            更新綁定狀態
+          </button>
+          {state.data?.linked && (
+            <button
+              className="secondary"
+              disabled={action.busy}
+              onClick={() =>
+                void action.run(async () => {
+                  await api.json("/line/binding", "DELETE");
+                  setCode(undefined);
+                  state.reload();
+                }, "已解除綁定")
+              }
+            >
+              解除綁定
+            </button>
+          )}
+        </div>
         <Feedback {...action} />
       </Card>
     </>

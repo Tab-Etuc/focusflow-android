@@ -46,8 +46,9 @@ import {
 import { CourseGrid, StudentCourse, Lesson, ShortsWall } from "./student";
 import { ManageCourses, ManageCourse } from "./teacher";
 import {
-  ActivateAccount,
+  AccountRecovery,
   FullProfile,
+  LineBinding,
   Reports,
   Announcement,
 } from "./account";
@@ -83,7 +84,7 @@ function Login({
     [name, setName] = useState(""),
     [base, setBase] = useState(initialBase),
     [register, setRegister] = useState(false);
-  const [activate, setActivate] = useState(false);
+  const [recovery, setRecovery] = useState<"reset" | "activate">();
   const action = useAction();
   async function signIn(path: string, body?: object) {
     const endpoint = isNative ? validateBase(base) : "";
@@ -142,11 +143,12 @@ function Login({
           <p className="eyebrow">WELCOME TO FOCUSFLOW</p>
           <h1>{register ? "建立學生帳號" : "歡迎回來"}</h1>
           <p className="muted">登入 FocusFlow，開始你的學習旅程。</p>
-          {activate ? (
-            <ActivateAccount
+          {recovery ? (
+            <AccountRecovery
               api={new Api(isNative ? base : "")}
+              mode={recovery}
               onSession={(s) => onLogin(isNative ? validateBase(base) : "", s)}
-              back={() => setActivate(false)}
+              back={() => setRecovery(undefined)}
             />
           ) : (
             <>
@@ -214,6 +216,7 @@ function Login({
               >
                 {register ? "返回登入" : "學生自助註冊"}
               </button>
+              <div className="row wrap">
                 <button
                   className="link"
                   onClick={() => {
@@ -227,11 +230,30 @@ function Login({
                         return;
                       }
                     }
-                    setActivate(true);
+                    setRecovery("reset");
+                  }}
+                >
+                  忘記密碼
+                </button>
+                <button
+                  className="link"
+                  onClick={() => {
+                    if (isNative) {
+                      try {
+                        validateBase(base);
+                      } catch (e) {
+                        void action.run(async () => {
+                          throw e;
+                        });
+                        return;
+                      }
+                    }
+                    setRecovery("activate");
                   }}
                 >
                   啟用受邀帳號
                 </button>
+              </div>
             </>
           )}
           <p className="footnote">
@@ -630,6 +652,35 @@ function Workspace({
     [base, session.access_token, onLogout],
   );
   const action = useAction();
+  useEffect(() => {
+    if (user.role !== "student") return;
+    const params = new URLSearchParams(window.location.search);
+    const courseId = Number(params.get("course"));
+    const videoId = Number(params.get("video"));
+    const seconds = Number(params.get("t") || 0);
+    if (!Number.isSafeInteger(courseId) || courseId <= 0 || !Number.isSafeInteger(videoId) || videoId <= 0 || !Number.isFinite(seconds) || seconds < 0) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const [selectedCourse, selectedVideo] = await Promise.all([
+          api.json<Course>("/courses/" + courseId, "GET", undefined, controller.signal),
+          api.json<Video>("/courses/" + courseId + "/videos/" + videoId, "GET", undefined, controller.signal),
+        ]);
+        if (controller.signal.aborted) return;
+        setCourse(selectedCourse);
+        setVideo(selectedVideo);
+        setInitialSeek(Math.min(seconds, (selectedVideo.duration_ms || 0) / 1000 || seconds));
+        setPage("courses");
+        window.history.replaceState(null, "", window.location.pathname);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          window.history.replaceState(null, "", window.location.pathname);
+          void action.run(async () => { throw error; });
+        }
+      }
+    })();
+    return () => controller.abort();
+  }, [api, user.role]);
   function navigate(next: string) {
     setPage(next);
     setCourse(undefined);
@@ -648,6 +699,7 @@ function Workspace({
           { page: "shorts", title: "短影音牆", icon: Clapperboard },
           { page: "offline", title: "離線教材", icon: BookOpen },
           { page: "notes", title: "離線筆記", icon: BookOpen },
+          { page: "line", title: "LINE 助教", icon: Sparkles },
         ]
       : []),
     ...(user.role === "admin"
@@ -818,6 +870,8 @@ function Workspace({
             <FullProfile api={api} user={user} onUpdate={onUser} />
           ) : page === "reports" ? (
             <Reports api={api} user={user} />
+          ) : page === "line" && user.role === "student" ? (
+            <LineBinding api={api} />
           ) : page === "notes" && user.role === "student" ? (
             <Notes api={api} session={session} />
           ) : page === "offline" && user.role === "student" ? (

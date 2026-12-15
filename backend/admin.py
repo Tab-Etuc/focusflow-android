@@ -110,7 +110,8 @@ def _student_dashboard(conn,user,settings):
     return {**dict(row),"questions_today":asked,"questions_limit":settings.daily_questions,"unread":unread_count(conn,user)}
 
 
-def _manager_dashboard(conn,user,configured):
+def _manager_dashboard(conn,user,state):
+    configured=state.ai.configured
     condition="1=1" if user["role"]=="admin" else "c.owner_id=?"
     args=() if user["role"]=="admin" else (user["id"],)
     counts=dict(conn.execute(f"SELECT count(*) AS courses,COALESCE(sum(c.status='published'),0) AS published FROM courses c WHERE {condition}",args).fetchone())
@@ -126,7 +127,10 @@ def _manager_dashboard(conn,user,configured):
         counts["recent_events"]=[dict(row) for row in conn.execute(
             "SELECT a.id,a.action,a.created_at,u.name AS actor FROM audit a LEFT JOIN users u ON u.id=a.actor_id ORDER BY a.id DESC LIMIT 20")]
         counts["services"]={"database":"ready","llm":"configured" if configured["llm"] else "not_configured",
-                            "embedding":"configured" if configured["embedding"] else "not_configured"}
+                            "embedding":"configured" if configured["embedding"] else "not_configured",
+                            "line":"configured" if state.line.configured else "not_configured",
+                            "youtube":"configured" if state.youtube.configured else "not_configured",
+                            "smtp":"configured" if state.mailer.configured else "not_configured"}
     return counts
 
 
@@ -134,5 +138,5 @@ def _manager_dashboard(conn,user,configured):
 def dashboard(request: Request,user=Depends(get_user)):
     state=request.app.state
     with state.db.snapshot() as conn:
-        result=_student_dashboard(conn,user,state.settings) if user["role"]=="student" else _manager_dashboard(conn,user,state.ai.configured)
+        result=_student_dashboard(conn,user,state.settings) if user["role"]=="student" else _manager_dashboard(conn,user,state)
     return {"role":user["role"],**result}

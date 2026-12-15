@@ -4,10 +4,11 @@ import shutil
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from backend.courses import MANAGERS, record, require_course
@@ -26,10 +27,12 @@ class UploadStart(BaseModel):
 
 
 class VideoSpec(BaseModel):
-    model_config = ConfigDict(extra='forbid')
     title: str = Field(min_length=1, max_length=200)
     upload_id: str | None = Field(default=None, max_length=64)
+    youtube_url: str | None = Field(default=None, max_length=2048)
     authorized: bool = False
+    publish_youtube: bool = False
+    youtube_ai_disclosed: bool = False
 
 
 class Batch(BaseModel):
@@ -41,6 +44,27 @@ def storage_path(directory, storage_id):
     if not re.fullmatch(r"[a-f0-9]{32}", storage_id or ""):
         raise ValueError("Invalid storage ID")
     return directory / "uploads" / storage_id
+
+
+def youtube_id(url):
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or parsed.username or parsed.password or parsed.port:
+            return None
+        if parsed.hostname in {"youtube.com", "www.youtube.com", "m.youtube.com"}:
+            if parsed.path == "/watch":
+                video = parse_qs(parsed.query).get("v", [""])[0]
+            elif parsed.path.startswith(("/shorts/", "/embed/")):
+                video = parsed.path.split("/")[2]
+            else:
+                return None
+        elif parsed.hostname == "youtu.be":
+            video = parsed.path.strip("/")
+        else:
+            return None
+        return video if re.fullmatch(r"[A-Za-z0-9_-]{11}", video) else None
+    except ValueError:
+        return None
 
 
 def _upload(conn, user, course_id, upload_id):
@@ -161,13 +185,20 @@ async def upload_chunk(course_id: int, upload_id: str, request: Request,
 def _video_source(conn, user, course_id, item):
     if not item.authorized:
         return None, "media_permission_required"
-    if not item.upload_id:
-        return None, "upload_required"
+    if bool(item.upload_id) == bool(item.youtube_url):
+        return None, "choose_one_source"
+    if item.youtube_url:
+        if item.publish_youtube:
+            return None, "youtube_publish_requires_local"
+        identifier = youtube_id(item.youtube_url)
+        if not identifier:
+            return None, "invalid_youtube_url"
+        return ("youtube", "youtube:"+identifier, None, identifier), None
     row = conn.execute("SELECT * FROM uploads WHERE id=? AND course_id=? AND owner_id=?",
                        (item.upload_id, course_id, user["id"])).fetchone()
     if not row or not row["digest"] or row["claimed"]:
         return None, "upload_incomplete_or_claimed"
-    return ("sha256:"+row["digest"], row["id"]), None
+    return ("local", "sha256:"+row["digest"], row["id"], None), None
 
 
 @router.post("/video-batches", status_code=201)
@@ -184,7 +215,7 @@ def create_batch(course_id: int, body: Batch, request: Request, user=Depends(req
             if not title:
                 error = "title_required"
             if not error:
-                key, storage_id = source
+                kind, key, storage_id, yt_id = source
                 duplicate = conn.execute(
                     "SELECT 1 FROM course_videos cv JOIN videos v ON v.id=cv.video_id WHERE cv.course_id=? AND v.source_key=?",
                     (course_id, key),
@@ -197,11 +228,19 @@ def create_batch(course_id: int, body: Batch, request: Request, user=Depends(req
                         video_id = existing["id"]
                     else:
                         video_id = conn.execute(
-                            "INSERT INTO videos(owner_id,title,source_key,storage_id,created_at,updated_at) VALUES(?,?,?,?,?,?)",
-                            (user["id"], title, key, storage_id, now, now),
+                            "INSERT INTO videos(owner_id,title,source_kind,source_key,storage_id,youtube_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                            (user["id"], title, kind, key, storage_id, yt_id, now, now),
                         ).lastrowid
-                        conn.execute("UPDATE uploads SET claimed=1 WHERE id=?", (storage_id,))
+                        if storage_id:
+                            conn.execute("UPDATE uploads SET claimed=1 WHERE id=?", (storage_id,))
                     conn.execute("INSERT INTO course_videos VALUES(?,?)", (course_id, video_id))
+                    if kind == "local" and item.publish_youtube:
+                        conn.execute(
+                            """INSERT OR IGNORE INTO lecture_youtube_jobs(video_id,course_id,actor_id,ai_disclosed,created_at)
+                               SELECT ?,?,?,?,? WHERE NOT EXISTS (
+                                   SELECT 1 FROM lecture_youtube WHERE video_id=? AND status!='upload_failed')""",
+                            (video_id, course_id, user["id"], int(item.youtube_ai_disclosed), now, video_id),
+                        )
                     conn.execute("UPDATE courses SET revision=revision+1,updated_at=? WHERE id=?", (now, course_id))
             conn.execute("INSERT INTO video_batch_items(batch_id,video_id,title,error) VALUES(?,?,?,?)",
                          (batch_id, video_id, title or item.title, error))
@@ -261,7 +300,7 @@ def require_video(conn, user, course_id, video_id, *, manage=False):
 
 
 def public_video(row):
-    return {key: row[key] for key in ("id","title","status","attempt","error","duration_ms","created_at")}
+    return {key: row[key] for key in ("id","title","source_kind","youtube_id","status","attempt","error","duration_ms","created_at")}
 
 
 @router.get("/videos")
@@ -286,6 +325,8 @@ def video_detail(course_id: int, video_id: int, request: Request, user=Depends(g
 def media(course_id: int, video_id: int, request: Request, user=Depends(get_media_user)):
     with request.app.state.db.connect() as conn:
         row = require_video(conn, user, course_id, video_id)
+        if row["source_kind"] != "local":
+            raise HTTPException(404, {"code": "local_media_not_found"})
         path = storage_path(request.app.state.settings.data_dir, row["storage_id"])
         if not path.is_file():
             raise HTTPException(404, {"code": "local_media_not_found"})

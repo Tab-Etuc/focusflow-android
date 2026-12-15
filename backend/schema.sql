@@ -83,8 +83,10 @@ CREATE TABLE IF NOT EXISTS videos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     owner_id INTEGER NOT NULL REFERENCES users(id),
     title TEXT NOT NULL,
+    source_kind TEXT NOT NULL DEFAULT 'local' CHECK(source_kind IN ('local','youtube')),
     source_key TEXT NOT NULL,
-    storage_id TEXT NOT NULL,
+    storage_id TEXT,
+    youtube_id TEXT,
     status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','processing','completed','failed')),
     attempt INTEGER NOT NULL DEFAULT 0,
     error TEXT,
@@ -248,6 +250,43 @@ CREATE TABLE IF NOT EXISTS report_images (
     content BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS report_images_report ON report_images(report_id,id);
+CREATE TABLE IF NOT EXISTS line_bind_codes (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    digest TEXT NOT NULL UNIQUE,
+    course_id INTEGER REFERENCES courses(id) ON DELETE CASCADE,
+    expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS line_bindings (
+    line_id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL,
+    conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+    selecting INTEGER NOT NULL DEFAULT 0 CHECK(selecting IN (0,1)),
+    linked_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS line_events (
+    event_id TEXT PRIMARY KEY,
+    state TEXT NOT NULL CHECK(state IN ('processing','ready','done')),
+    result TEXT,
+    updated_at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS line_scope_revoked AFTER UPDATE OF active ON enrollments WHEN new.active=0 BEGIN
+    UPDATE line_bindings SET course_id=NULL,conversation_id=NULL,selecting=0 WHERE user_id=new.user_id AND course_id=new.course_id;
+END;
+CREATE TRIGGER IF NOT EXISTS line_scope_unpublished AFTER UPDATE OF status ON courses WHEN new.status!='published' BEGIN
+    UPDATE line_bindings SET course_id=NULL,conversation_id=NULL,selecting=0 WHERE course_id=new.id;
+END;
+CREATE TRIGGER IF NOT EXISTS line_account_disabled AFTER UPDATE OF active,role ON users WHEN new.active=0 OR new.role!='student' BEGIN
+    DELETE FROM line_bindings WHERE user_id=new.id;
+    DELETE FROM line_bind_codes WHERE user_id=new.id;
+END;
+CREATE TABLE IF NOT EXISTS password_resets (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    digest TEXT NOT NULL,
+    expires INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS watch_ranges (
     user_id INTEGER NOT NULL,
     course_id INTEGER NOT NULL,
@@ -290,6 +329,10 @@ CREATE TABLE IF NOT EXISTS short_reviews (
     created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS youtube_cleanup (
+    youtube_id TEXT PRIMARY KEY,
+    attempted_at INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS short_assets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
@@ -298,19 +341,23 @@ CREATE TABLE IF NOT EXISTS short_assets (
     owner_id INTEGER NOT NULL REFERENCES users(id),
     storage_id TEXT NOT NULL UNIQUE,
     title TEXT NOT NULL,
-    status TEXT NOT NULL CHECK(status IN ('queued','uploaded','published','rejected')),
+    status TEXT NOT NULL CHECK(status IN ('queued','uploading','uploaded','upload_failed','upload_unknown','published','rejected')),
+    youtube_id TEXT UNIQUE,
+    playable INTEGER NOT NULL DEFAULT 0 CHECK(playable IN (0,1)),
     review_version INTEGER NOT NULL,
     reason TEXT,
     error TEXT,
     published_at INTEGER,
+    checked_at INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     FOREIGN KEY(script_id,script_version) REFERENCES short_versions(script_id,version)
 );
-CREATE INDEX IF NOT EXISTS short_assets_wall ON short_assets(status,published_at DESC,id DESC);
+CREATE INDEX IF NOT EXISTS short_assets_wall ON short_assets(status,playable,published_at DESC,id DESC);
 CREATE TRIGGER IF NOT EXISTS short_asset_cleanup AFTER DELETE ON short_assets BEGIN
     INSERT OR IGNORE INTO media_cleanup(storage_id) VALUES(old.storage_id);
     DELETE FROM uploads WHERE id=old.storage_id;
+    INSERT OR IGNORE INTO youtube_cleanup(youtube_id) SELECT old.youtube_id WHERE old.youtube_id IS NOT NULL;
 END;
 
 CREATE TABLE IF NOT EXISTS short_render_jobs (
@@ -392,3 +439,22 @@ CREATE TABLE IF NOT EXISTS quiz_attempts (
     score INTEGER NOT NULL,
     created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS lecture_youtube (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK(status IN ('uploading','uploaded','upload_failed','upload_unknown')),
+    youtube_id TEXT UNIQUE,
+    error TEXT,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lecture_youtube_jobs (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    actor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    ai_disclosed INTEGER NOT NULL CHECK(ai_disclosed IN (0,1)),
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lecture_youtube_jobs_created ON lecture_youtube_jobs(created_at,video_id);
+CREATE TRIGGER IF NOT EXISTS lecture_youtube_cleanup AFTER DELETE ON lecture_youtube
+WHEN old.youtube_id IS NOT NULL BEGIN
+    INSERT OR IGNORE INTO youtube_cleanup(youtube_id) VALUES(old.youtube_id);
+END;

@@ -20,38 +20,7 @@ class FakeAI:
         return np.array([[1.,0.]]*len(texts),dtype=np.float32)
 
 
-def upload_video(client, course, credential, data):
-    root = f"/courses/{course}/uploads"
-    started = client.post(root, headers=headers(credential), json={"filename":"lesson.mp4","size":len(data)})
-    started.raise_for_status()
-    identifier = started.json()["id"]
-    client.put(root+f"/{identifier}/chunks?offset=0",headers=headers(credential),content=data).raise_for_status()
-    return identifier
-
-
-def synthetic_video():
-    # Real two-second video, plus a distinct trailing free MP4 box for dedup isolation.
-    import io
-    import uuid
-    import av
-    data = io.BytesIO()
-    with av.open(data,"w",format="mp4") as container:
-        stream=container.add_stream("mpeg4",rate=1)
-        stream.width=64
-        stream.height=48
-        stream.pix_fmt="yuv420p"
-        for _ in range(2):
-            frame=av.VideoFrame.from_ndarray(np.zeros((48,64,3),dtype=np.uint8),format="rgb24")
-            for packet in stream.encode(frame):
-                container.mux(packet)
-        for packet in stream.encode():
-            container.mux(packet)
-    return data.getvalue()+bytes([0,0,0,24])+b"free"+uuid.uuid4().bytes
-
-
 def create_video(client, course, credential, **source):
-    if not source:
-        source={"upload_id":upload_video(client,course,credential,synthetic_video())}
     response=client.post(f"/courses/{course}/video-batches",headers=headers(credential),
                          json={"items":[{"title":"SQL","authorized":True,**source}]})
     assert response.status_code==201,response.text
@@ -79,7 +48,7 @@ def test_worker_caption_and_notification(client):
     course=create(client,teacher,status="published")
     root=f"/courses/{course}"
     client.post(root+"/enrollments",headers=headers(teacher),json={"email":body["email"]})
-    video=create_video(client,course,teacher)
+    video=create_video(client,course,teacher,youtube_url="https://youtu.be/abcdefghijk")
     assert caption(client,course,video,teacher).status_code==200
     db=client.app.state.db
     assert process_one(db,client.app.state.settings,FakeAI(),Transcriber())
@@ -100,7 +69,7 @@ def test_stale_worker_retry_and_shared_video(client):
     course=create(client,teacher)
     other=create(client,teacher,"other")
     third=create(client,outsider,"outsider")
-    video=create_video(client,course,teacher)
+    video=create_video(client,course,teacher,youtube_url="https://youtu.be/abcdefghijk")
     db=client.app.state.db
     job=claim_job(db)
     assert job["attempt"]==1

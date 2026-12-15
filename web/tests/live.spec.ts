@@ -143,7 +143,7 @@ test("mobile responsive view and admin access use the same application", async (
   });
 });
 
-test("student encrypted offline media, notes, restored session and reports", async ({
+test("student encrypted offline media, notes, restored session, LINE and reports", async ({
   page,
   context,
 }) => {
@@ -159,6 +159,9 @@ test("student encrypted offline media, notes, restored session and reports", asy
   await expect(page.getByText("已加密下載至離線教材")).toBeVisible({
     timeout: 30000,
   });
+  await page.getByRole("button", { name: "LINE 助教", exact: true }).click();
+  await page.getByRole("button", { name: "產生一次性綁定碼" }).click();
+  await expect(page.getByText(/^綁定 [A-Za-z0-9_-]+$/)).toBeVisible();
   await page.getByRole("button", { name: "問題回報", exact: true }).click();
   await page.getByLabel("類別", { exact: true }).fill("跨平台驗收");
   await page.getByLabel("問題描述").fill("合成測試回報");

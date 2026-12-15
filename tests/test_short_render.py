@@ -44,7 +44,7 @@ def test_render_video(tmp_path):
 
 
 def test_render_job_permission_retry_and_publish(client):
-    teacher, student, course, root, script = approved(client)
+    teacher, student, course, root, script, _ = approved(client)
     url = root + f"/short-scripts/{script}/render"
     body = {"version": 1, "ai_disclosed": True, "consent": True}
     assert client.post(url, headers=headers(student), json=body).status_code == 403
@@ -79,7 +79,7 @@ def test_render_job_permission_retry_and_publish(client):
 
 
 def test_changed_course_discards_render(client):
-    teacher, _, course, root, script = approved(client)
+    teacher, _, course, root, script, _ = approved(client)
     body = {"version": 1, "ai_disclosed": True, "consent": True}
     client.post(root + f"/short-scripts/{script}/render", headers=headers(teacher), json=body).raise_for_status()
     state = client.app.state

@@ -2,6 +2,8 @@ from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
 
+from backend.schema_migration import initialize_schema
+
 
 class Database:
     def __init__(self, directory: Path):
@@ -9,7 +11,7 @@ class Database:
         self.path = directory / "focusflow.db"
         with self.connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
-            conn.executescript(Path(__file__).with_name("schema.sql").read_text())
+            initialize_schema(conn, Path(__file__).with_name("schema.sql").read_text())
         self.path.chmod(0o600)
 
     @contextmanager

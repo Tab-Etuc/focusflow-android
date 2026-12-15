@@ -5,7 +5,7 @@ from test_session import account, headers
 
 
 def test_media_grant_path_session_expiry_and_course_scope(client):
-    teacher, student, course, root, script = approved(client)
+    teacher, student, course, root, script, _ = approved(client)
     asset = new_asset(client, teacher, root, script)
     with client.app.state.db.transaction() as conn:
         conn.execute("UPDATE short_assets SET status='uploaded' WHERE id=?", (int(asset.split('/')[-1]),))

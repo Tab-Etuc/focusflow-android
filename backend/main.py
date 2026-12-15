@@ -21,9 +21,13 @@ from backend.admin import router as admin_router
 from backend.session import router as session_router
 from backend.profile import router as profile_router
 from backend.reports import router as reports_router
+from backend.mail import Mailer
+from backend.line import LineClient,router as line_router
 from backend.short_scripts import router as short_scripts_router
 from backend.short_assets import router as short_assets_router
 from backend.short_render_jobs import router as short_render_router
+from backend.youtube import YouTube
+from backend.lecture_youtube import router as lecture_youtube_router
 from backend.quiz import router as quiz_router
 from backend.public import router as public_router
 from backend.web_support import router as web_router
@@ -41,6 +45,9 @@ def create_app(settings: Settings | None = None):
     async def lifespan(app):
         app.state.settings = settings or Settings.from_env()
         app.state.db = Database(app.state.settings.data_dir)
+        app.state.mailer = Mailer.from_env()
+        app.state.line = LineClient.from_env()
+        app.state.youtube = YouTube.from_env()
         provider = AI(app.state.settings)
         app.state.ai = provider
         app.state.answer_tasks = set()
@@ -50,6 +57,7 @@ def create_app(settings: Settings | None = None):
             if app.state.answer_tasks:
                 await asyncio.gather(*app.state.answer_tasks, return_exceptions=True)
             provider.close()
+            app.state.youtube.close()
 
     app = FastAPI(title="FocusFlow", lifespan=lifespan)
     app.add_middleware(RequestLimits)
@@ -67,9 +75,11 @@ def create_app(settings: Settings | None = None):
     app.include_router(notifications_router)
     app.include_router(admin_router)
     app.include_router(reports_router)
+    app.include_router(line_router)
     app.include_router(short_scripts_router)
     app.include_router(short_assets_router)
     app.include_router(short_render_router)
+    app.include_router(lecture_youtube_router)
     app.include_router(quiz_router)
     app.include_router(public_router)
     app.include_router(web_router)

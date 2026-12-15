@@ -8,6 +8,29 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
 router=APIRouter(include_in_schema=False)
+DEMO_VIDEO = Path(__file__).resolve().parent / "assets" / "focusflow-demo.mp4"
+
+
+@router.get("/demo")
+def demo_page():
+    return HTMLResponse("""<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FocusFlow — Demo</title>
+<style>html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden}
+video{display:block;width:100%;height:100%;object-fit:contain}</style>
+</head><body><video controls playsinline preload="auto" src="/demo/video.mp4"
+aria-label="FocusFlow 30 秒介紹影片"></video></body></html>""",
+        headers={"Cache-Control": "no-cache",
+                 "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; frame-ancestors 'none'"})
+
+
+@router.api_route("/demo/video.mp4", methods=["GET", "HEAD"])
+def demo_video():
+    if not DEMO_VIDEO.is_file():
+        raise HTTPException(404, {"code": "demo_video_not_available"})
+    return FileResponse(DEMO_VIDEO, media_type="video/mp4",
+                        headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
 
 
 def public_base():

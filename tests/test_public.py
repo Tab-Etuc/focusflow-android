@@ -29,6 +29,24 @@ def test_download_landing_and_qr(client,tmp_path,monkeypatch):
     assert client.get("/install-qr.svg").status_code==404
 
 
+def test_public_demo_video(client):
+    page = client.get("/demo")
+    assert page.status_code == 200
+    assert '<video controls playsinline' in page.text
+    assert 'src="/demo/video.mp4"' in page.text
+    assert "media-src 'self'" in page.headers["content-security-policy"]
+    assert "<nav" not in page.text
+    media = client.head("/demo/video.mp4")
+    assert media.status_code == 200
+    assert media.headers["content-type"] == "video/mp4"
+    assert int(media.headers["content-length"]) > 1000
+    partial = client.get("/demo/video.mp4", headers={"Range": "bytes=0-31"})
+    assert partial.status_code == 206
+    assert len(partial.content) == 32
+    assert b"ftyp" in partial.content
+    assert partial.headers["content-range"].startswith("bytes 0-31/")
+
+
 def test_auth_rate_limit_and_content_size():
     app=FastAPI()
     app.add_middleware(RequestLimits,auth_per_minute=2,total_auth_per_minute=3)
